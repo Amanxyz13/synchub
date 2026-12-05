@@ -1,0 +1,295 @@
+##
+## config/mapping.yaml
+## SyncHub — Field Mapping Configuration
+##
+## This file controls EVERYTHING about what syncs between ONES and Jira.
+## Edit this file to:
+##   - Add or remove project pairs
+##   - Add or remove field mappings
+##   - Change status/priority value maps
+##   - Enable/disable sync directions
+##
+## After editing, reload via: POST /api/config/reload
+## OR restart the service.
+##
+## ─────────────────────────────────────────────────────────────────
+## IMPORTANT: This file is also editable via the SyncHub Admin UI.
+## Changes made in the UI will be written back to this file.
+## ─────────────────────────────────────────────────────────────────
+
+# ─────────────────────────────────────────────────────────────────
+# GLOBAL SYNC SETTINGS
+# ─────────────────────────────────────────────────────────────────
+sync:
+  # Who wins when both systems have a value for the same field?
+  # "last_write_wins"→ most recent update wins (default for bidirectional sync)
+  # "ones_wins"      → ONES is source of truth
+  # "jira_wins"      → Jira is source of truth
+  conflict_resolution: "last_write_wins"
+
+  # Run a bulk initial sync of existing issues on startup?
+  # (only runs once, then switches to event-driven / polling)
+  initial_sync_enabled: false
+  initial_sync_lookback_days: 30
+
+# ─────────────────────────────────────────────────────────────────
+# POLLING CONFIGURATION (Phase 1 — before ONES App is installed)
+# ─────────────────────────────────────────────────────────────────
+polling:
+  enabled: true
+  interval_minutes: 5
+  # Slightly more than interval to avoid gaps at boundary
+  lookback_minutes: 6
+
+# ─────────────────────────────────────────────────────────────────
+# ONES APP EVENTS (Phase 2 — after .opkx is installed in ONES)
+# Set enabled: true after installing the ONES App package
+# ─────────────────────────────────────────────────────────────────
+ones_app:
+  enabled: false
+  event_types:
+    - "ones:project:issue:created"
+    - "ones:project:issue:updated"
+    - "ones:project:issue:deleted"
+    - "ones:project:issue:comment:created"
+    - "ones:project:issue:comment:updated"
+
+# ─────────────────────────────────────────────────────────────────
+# PROJECT PAIRS
+# Map ONES projects ↔ Jira projects
+# ─────────────────────────────────────────────────────────────────
+projects:
+  - id: "proj-001"
+    ones_project_uuid: "REPLACE_WITH_ONES_PROJECT_UUID"
+    ones_project_name: "My ONES Project"
+    jira_project_key: "MYPROJ"
+    # "both"        → sync in both directions
+    # "ones_to_jira"→ only ONES → Jira
+    # "jira_to_ones"→ only Jira → ONES
+    direction: "both"
+    enabled: false   # set to true when ready
+
+# ─────────────────────────────────────────────────────────────────
+# ARTIFACT TYPE MAPPING
+# Map ONES issue types to Jira issue types
+# ─────────────────────────────────────────────────────────────────
+artifact_types:
+  - ones_type: "task"
+    jira_issue_type: "Story"
+  - ones_type: "bug"
+    jira_issue_type: "Bug"
+  - ones_type: "feature"
+    jira_issue_type: "Epic"
+  - ones_type: "sub_task"
+    jira_issue_type: "Subtask"
+
+# ─────────────────────────────────────────────────────────────────
+# FIELD MAPPINGS
+# Each entry maps one ONES field to one Jira field
+# ─────────────────────────────────────────────────────────────────
+fields:
+
+  # ── TITLE / SUMMARY ───────────────────────────────────────────
+  - id: "title"
+    label: "Title / Summary"
+    ones_field: "summary"
+    jira_field: "summary"
+    type: "text"
+    direction: "both"
+    options:
+      max_length: 255
+      truncate_strategy: "ellipsis"  # adds "..." if truncated
+
+  # ── DESCRIPTION ───────────────────────────────────────────────
+  - id: "description"
+    label: "Description"
+    ones_field: "description"
+    jira_field: "description"
+    type: "rich_text"
+    direction: "both"
+    options:
+      ones_format: "html"    # ONES stores as HTML
+      jira_format: "adf"     # Jira v3 uses ADF (Atlassian Document Format)
+      fallback_on_convert_error: "plain_text"
+
+  # ── STATUS ────────────────────────────────────────────────────
+  # Note: Status changes in Jira use the Transitions API (not a direct field set)
+  - id: "status"
+    label: "Status"
+    ones_field: "status"
+    jira_field: "status"
+    type: "status"
+    direction: "both"
+    conflict_resolution: "last_write_wins"  # bidirectional: latest update wins
+    value_map:
+      ones_to_jira:
+        "To Do":       "To Do"
+        "In Progress": "In Progress"
+        "In Review":   "In Review"
+        "Testing":     "In Review"
+        "Done":        "Done"
+        "Cancelled":   "Won't Do"
+      jira_to_ones:
+        "To Do":             "To Do"
+        "Backlog":           "To Do"
+        "Selected for Dev":  "To Do"
+        "In Progress":       "In Progress"
+        "In Review":         "In Review"
+        "Done":              "Done"
+        "Won't Do":          "Cancelled"
+    jira_transition_options:
+      # Fields required when transitioning to certain statuses
+      resolution_map:
+        "Done":     "Fixed"
+        "Won't Do": "Won't Fix"
+    # What to do if no valid transition exists to the target status
+    on_missing_transition: "dlq"   # "skip" | "dlq" | "error"
+
+  # ── PRIORITY ──────────────────────────────────────────────────
+  - id: "priority"
+    label: "Priority"
+    ones_field: "priority"
+    jira_field: "priority.name"
+    type: "select"
+    direction: "both"
+    value_map:
+      ones_to_jira:
+        "1 - Critical": "Highest"
+        "2 - High":     "High"
+        "3 - Medium":   "Medium"
+        "4 - Low":      "Low"
+        "5 - Minimal":  "Lowest"
+      jira_to_ones:
+        "Highest": "1 - Critical"
+        "High":    "2 - High"
+        "Medium":  "3 - Medium"
+        "Low":     "4 - Low"
+        "Lowest":  "5 - Minimal"
+    on_missing_value: "use_default"
+    default_ones: "3 - Medium"
+    default_jira: "Medium"
+
+  # ── ASSIGNEE ──────────────────────────────────────────────────
+  - id: "assignee"
+    label: "Assignee"
+    ones_field: "assignee"
+    jira_field: "assignee"
+    type: "user"
+    direction: "both"
+    # "skip"        → don't sync if user not mapped
+    # "use_default" → assign to default_jira_account_id
+    # "error"       → fail sync and send to DLQ
+    on_missing_user: "skip"
+    default_jira_account_id: null
+
+  # ── LABELS / TAGS ─────────────────────────────────────────────
+  - id: "labels"
+    label: "Labels / Tags"
+    ones_field: "tags"
+    jira_field: "labels"
+    type: "multiselect"
+    direction: "both"
+    options:
+      jira_no_spaces: true     # replace spaces with underscores in Jira
+      merge_strategy: "replace"
+    # These internal labels are NEVER synced (loop guard markers)
+    exclude_values:
+      - "synced-from-jira"
+      - "synced-from-ones"
+      - "do-not-sync"
+
+  # ── CUSTOM FIELD EXAMPLE: Platform ────────────────────────────
+  # Add your own custom fields below following this template:
+  # - id: "platform"
+  #   label: "Platform"
+  #   ones_field_uuid: "REPLACE_WITH_ONES_FIELD_UUID"
+  #   jira_field_id: "customfield_XXXXX"
+  #   type: "select"
+  #   direction: "both"
+  #   value_map:
+  #     ones_to_jira:
+  #       "iOS": "iOS"
+  #       "Android": "Android"
+  #       "Web": "Web"
+  #     jira_to_ones:
+  #       "iOS": "iOS"
+  #       "Android": "Android"
+  #       "Web": "Web"
+  #   on_missing_value: "skip"
+
+  # ── STORY POINTS EXAMPLE ──────────────────────────────────────
+  # - id: "story_points"
+  #   label: "Story Points"
+  #   ones_field: "estimate"
+  #   jira_field_id: "customfield_10016"
+  #   type: "number"
+  #   direction: "both"
+  #   options:
+  #     round_to_integer: true
+  #     min: 0
+  #     max: 100
+
+# ─────────────────────────────────────────────────────────────────
+# COMMENT SYNC
+# ─────────────────────────────────────────────────────────────────
+comments:
+  enabled: true
+  direction: "both"
+  # Prefix added to synced comments so users know where it came from
+  prefix:
+    ones_to_jira: "[From ONES — {author}]: "
+    jira_to_ones: "[From Jira — {author}]: "
+  # Sync comment edits (true) or just new comments (false)
+  sync_edits: false
+  # Never delete synced comments (safer)
+  sync_deletes: false
+
+# ─────────────────────────────────────────────────────────────────
+# ATTACHMENT SYNC
+# ─────────────────────────────────────────────────────────────────
+attachments:
+  enabled: true
+  direction: "both"
+  max_size_mb: 10
+  # Set to null to allow all mime types
+  allowed_mime_types:
+    - "image/png"
+    - "image/jpeg"
+    - "image/gif"
+    - "image/webp"
+    - "application/pdf"
+    - "text/plain"
+    - "text/csv"
+    - "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  blocked_mime_types:
+    - "application/x-msdownload"    # .exe
+    - "application/x-sh"           # shell scripts
+    - "application/x-msdos-program"
+  # Never delete attachments from destination when deleted from source
+  sync_deletes: false
+
+# ─────────────────────────────────────────────────────────────────
+# LOOP GUARD
+# Prevents infinite sync loops when we write to a system
+# ─────────────────────────────────────────────────────────────────
+loop_guard:
+  # Custom field UUID in ONES to store "synced-by-jira" marker
+  # Create a text custom field in ONES named "_sync_source"
+  ones_marker_field_uuid: "REPLACE_WITH_ONES_SYNC_SOURCE_FIELD_UUID"
+  # Label added to Jira issues we created/synced
+  jira_marker_label: "synced-from-ones"
+  # How long (seconds) to ignore bounce-back events after we write
+  write_debounce_ttl_seconds: 60
+
+# ─────────────────────────────────────────────────────────────────
+# ERROR HANDLING
+# ─────────────────────────────────────────────────────────────────
+error_handling:
+  max_retries: 3
+  retry_backoff_seconds:
+    - 5
+    - 30
+    - 120
+  dlq_enabled: true
+  # Send alert after N consecutive failures for same project pair
+  alert_on_consecutive_failures: 5

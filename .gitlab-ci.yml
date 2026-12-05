@@ -1,0 +1,267 @@
+##
+## .gitlab-ci.yml
+## GitLab CI/CD Pipeline for SyncHub (ONES ↔ Jira Sync Platform)
+##
+## Stages:
+##   lint         - code quality checks (backend + frontend)
+##   test         - unit tests (backend)
+##   build        - build Docker images and push to GCP Artifact Registry
+##   deploy-stg   - deploy to Cloud Run staging (auto, on develop branch)
+##   deploy-prod  - deploy to Cloud Run production (manual gate, on main branch)
+##
+## Required GitLab CI/CD Variables (Settings → CI/CD → Variables):
+##   GCP_PROJECT_ID       - Your GCP project ID
+##   GCP_REGION           - GCP region (e.g. asia-south1)
+##   GCP_SA_KEY           - GCP Service Account JSON key (masked, base64 or raw JSON)
+##   ARTIFACT_REPO        - Artifact Registry repo name (e.g. synchub-images)
+##   CLOUD_RUN_SA         - Cloud Run service account email
+##
+## Secrets injected at runtime from GCP Secret Manager (NOT stored in GitLab):
+##   ones-api-key, jira-api-token, database-url-staging, database-url-prod
+##
+
+stages:
+  - lint
+  - test
+  - build
+  - deploy-stg
+  - deploy-prod
+
+variables:
+  BACKEND_IMAGE: "${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REPO}/backend"
+  FRONTEND_IMAGE: "${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${ARTIFACT_REPO}/frontend"
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "20"
+
+# ── Lint: Backend ──────────────────────────────────────────────────────────────
+lint:backend:
+  stage: lint
+  image: python:${PYTHON_VERSION}-slim
+  cache:
+    key: pip-${PYTHON_VERSION}
+    paths:
+      - .pip_cache/
+  before_script:
+    - pip install --cache-dir .pip_cache ruff
+  script:
+    - cd backend
+    - ruff check app/ --output-format=github
+    - ruff format --check app/
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+# ── Lint: Frontend ─────────────────────────────────────────────────────────────
+lint:frontend:
+  stage: lint
+  image: node:${NODE_VERSION}-alpine
+  cache:
+    key: npm-${NODE_VERSION}-${CI_COMMIT_REF_SLUG}
+    paths:
+      - frontend/node_modules/
+  before_script:
+    - cd frontend
+    - npm ci --prefer-offline
+  script:
+    - npx tsc --noEmit
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+# ── Test: Backend ──────────────────────────────────────────────────────────────
+test:backend:
+  stage: test
+  image: python:${PYTHON_VERSION}-slim
+  services:
+    - name: postgres:15-alpine
+      alias: postgres
+  variables:
+    POSTGRES_DB: synchub_test
+    POSTGRES_USER: test
+    POSTGRES_PASSWORD: test
+    DATABASE_URL: postgresql+asyncpg://test:test@postgres/synchub_test
+    ENVIRONMENT: development
+    ONES_BASE_URL: https://test.ones.com
+    ONES_AUTH_TOKEN: test-token
+    ONES_USER_ID: test-user
+    ONES_TEAM_UUID: test-team
+    JIRA_BASE_URL: https://test.atlassian.net
+    JIRA_EMAIL: test@test.com
+    JIRA_API_TOKEN: test-token
+    WEBHOOK_SECRET_ONES: test-secret
+    WEBHOOK_SECRET_JIRA: test-secret
+    PUBSUB_PROJECT_ID: test
+    PUBSUB_TOPIC_ID: test-topic
+    PUBSUB_SUBSCRIPTION_ID: test-sub
+  cache:
+    key: pip-${PYTHON_VERSION}
+    paths:
+      - .pip_cache/
+  before_script:
+    - cd backend
+    - pip install --cache-dir ../.pip_cache -e ".[dev]"
+  script:
+    - pytest tests/unit/ -v --tb=short --junitxml=report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: backend/report.xml
+    expire_in: 1 week
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+# ── Build: Backend Image ───────────────────────────────────────────────────────
+build:backend:
+  stage: build
+  image: docker:24-cli
+  services:
+    - docker:24-dind
+  before_script:
+    - echo "${GCP_SA_KEY}" | docker login
+        -u _json_key
+        --password-stdin
+        "https://${GCP_REGION}-docker.pkg.dev"
+  script:
+    - cd backend
+    - docker build
+        -t "${BACKEND_IMAGE}:${CI_COMMIT_SHA}"
+        -t "${BACKEND_IMAGE}:latest"
+        --label "git.commit=${CI_COMMIT_SHA}"
+        --label "git.branch=${CI_COMMIT_REF_NAME}"
+        --label "build.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        .
+    - docker push "${BACKEND_IMAGE}:${CI_COMMIT_SHA}"
+    - docker push "${BACKEND_IMAGE}:latest"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+# ── Build: Frontend Image ──────────────────────────────────────────────────────
+build:frontend:
+  stage: build
+  image: docker:24-cli
+  services:
+    - docker:24-dind
+  before_script:
+    - echo "${GCP_SA_KEY}" | docker login
+        -u _json_key
+        --password-stdin
+        "https://${GCP_REGION}-docker.pkg.dev"
+  script:
+    - cd frontend
+    - docker build
+        -t "${FRONTEND_IMAGE}:${CI_COMMIT_SHA}"
+        -t "${FRONTEND_IMAGE}:latest"
+        --label "git.commit=${CI_COMMIT_SHA}"
+        .
+    - docker push "${FRONTEND_IMAGE}:${CI_COMMIT_SHA}"
+    - docker push "${FRONTEND_IMAGE}:latest"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+# ── Deploy: Staging ────────────────────────────────────────────────────────────
+.gcloud_setup: &gcloud_setup
+  before_script:
+    - echo "${GCP_SA_KEY}" | gcloud auth activate-service-account --key-file=-
+    - gcloud config set project "${GCP_PROJECT_ID}"
+
+deploy:staging:backend:
+  stage: deploy-stg
+  image: google/cloud-sdk:slim
+  <<: *gcloud_setup
+  script:
+    - gcloud run deploy synchub-backend-staging
+        --image="${BACKEND_IMAGE}:${CI_COMMIT_SHA}"
+        --region="${GCP_REGION}"
+        --platform=managed
+        --no-allow-unauthenticated
+        --min-instances=0
+        --max-instances=5
+        --memory=512Mi
+        --cpu=1
+        --set-env-vars="ENVIRONMENT=staging"
+        --update-secrets="ONES_AUTH_TOKEN=ones-api-key:latest,
+          JIRA_API_TOKEN=jira-api-token:latest,
+          DATABASE_URL=database-url-staging:latest,
+          WEBHOOK_SECRET_ONES=webhook-secret-ones:latest,
+          WEBHOOK_SECRET_JIRA=webhook-secret-jira:latest"
+        --service-account="${CLOUD_RUN_SA}"
+  environment:
+    name: staging/backend
+    url: https://synchub-backend-staging-${GCP_PROJECT_ID}.${GCP_REGION}.run.app
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+deploy:staging:frontend:
+  stage: deploy-stg
+  image: google/cloud-sdk:slim
+  <<: *gcloud_setup
+  script:
+    - gcloud run deploy synchub-frontend-staging
+        --image="${FRONTEND_IMAGE}:${CI_COMMIT_SHA}"
+        --region="${GCP_REGION}"
+        --platform=managed
+        --allow-unauthenticated
+        --min-instances=0
+        --max-instances=3
+        --memory=256Mi
+        --set-env-vars="VITE_API_BASE_URL=https://synchub-backend-staging-${GCP_PROJECT_ID}.${GCP_REGION}.run.app"
+        --service-account="${CLOUD_RUN_SA}"
+  environment:
+    name: staging/frontend
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
+# ── Deploy: Production ─────────────────────────────────────────────────────────
+deploy:prod:backend:
+  stage: deploy-prod
+  image: google/cloud-sdk:slim
+  <<: *gcloud_setup
+  script:
+    - gcloud run deploy synchub-backend
+        --image="${BACKEND_IMAGE}:${CI_COMMIT_SHA}"
+        --region="${GCP_REGION}"
+        --platform=managed
+        --no-allow-unauthenticated
+        --min-instances=1
+        --max-instances=10
+        --memory=1Gi
+        --cpu=2
+        --set-env-vars="ENVIRONMENT=production"
+        --update-secrets="ONES_AUTH_TOKEN=ones-api-key:latest,
+          JIRA_API_TOKEN=jira-api-token:latest,
+          DATABASE_URL=database-url-prod:latest,
+          WEBHOOK_SECRET_ONES=webhook-secret-ones:latest,
+          WEBHOOK_SECRET_JIRA=webhook-secret-jira:latest"
+        --service-account="${CLOUD_RUN_SA}"
+  environment:
+    name: production/backend
+  when: manual
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+deploy:prod:frontend:
+  stage: deploy-prod
+  image: google/cloud-sdk:slim
+  <<: *gcloud_setup
+  script:
+    - gcloud run deploy synchub-frontend
+        --image="${FRONTEND_IMAGE}:${CI_COMMIT_SHA}"
+        --region="${GCP_REGION}"
+        --platform=managed
+        --allow-unauthenticated
+        --min-instances=1
+        --max-instances=5
+        --memory=256Mi
+        --set-env-vars="VITE_API_BASE_URL=https://synchub-backend-${GCP_PROJECT_ID}.${GCP_REGION}.run.app"
+        --service-account="${CLOUD_RUN_SA}"
+  environment:
+    name: production/frontend
+  when: manual
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'

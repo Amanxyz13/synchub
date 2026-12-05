@@ -1,0 +1,118 @@
+/**
+ * src/index.css
+ * Global stylesheet for SyncHub.
+ * Imports Tailwind CSS directives and defines custom CSS variables
+ * for the brand color system (indigo, purple/ONES, sky/Jira).
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Custom CSS Variables ──────────────────────────────────────────────── */
+:root {
+  /* Brand (Indigo) */
+  --color-brand-50:  #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+
+  /* ONES (Purple) */
+  --color-ones-50:  #faf5ff;
+  --color-ones-100: #f3e8ff;
+  --color-ones-500: #a855f7;
+  --color-ones-600: #9333ea;
+  --color-ones-700: #7e22ce;
+
+  /* Jira (Sky) */
+  --color-jira-50:  #f0f9ff;
+  --color-jira-100: #e0f2fe;
+  --color-jira-500: #0ea5e9;
+  --color-jira-600: #0284c7;
+  --color-jira-700: #0369a1;
+
+  /* Spacing */
+  --sidebar-width: 240px;
+  --header-height: 64px;
+}
+
+/* ── Base Layer Overrides ──────────────────────────────────────────────── */
+@layer base {
+  * {
+    @apply border-gray-200;
+  }
+
+  body {
+    @apply bg-gray-50 text-gray-900 font-sans antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-semibold tracking-tight;
+  }
+
+  /* Scrollbar styling */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-gray-100;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-gray-300 rounded-full;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-gray-400;
+  }
+
+  /* Focus ring */
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-500 ring-offset-2;
+  }
+}
+
+/* ── Component Layer ───────────────────────────────────────────────────── */
+@layer components {
+  /* Sidebar link active state */
+  .nav-link-active {
+    @apply bg-brand-50 text-brand-700 font-medium;
+  }
+
+  /* Platform pill badges */
+  .platform-ones {
+    @apply bg-ones-100 text-ones-700 border border-ones-200;
+  }
+
+  .platform-jira {
+    @apply bg-jira-100 text-jira-700 border border-jira-200;
+  }
+
+  /* JSON viewer */
+  .json-viewer {
+    @apply font-mono text-xs bg-gray-900 text-green-400 p-4 rounded-lg overflow-auto max-h-64;
+  }
+
+  /* Slide-in panel */
+  .slide-panel {
+    @apply fixed inset-y-0 right-0 w-[480px] bg-white shadow-2xl border-l border-gray-200 z-50 flex flex-col animate-slide-in;
+  }
+}
+
+/* ── Utility Layer ─────────────────────────────────────────────────────── */
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* Gradient backgrounds */
+  .gradient-brand {
+    background: linear-gradient(135deg, var(--color-brand-600) 0%, var(--color-ones-600) 100%);
+  }
+
+  /* Truncated text with tooltip hint */
+  .truncate-tip {
+    @apply truncate cursor-help;
+  }
+}

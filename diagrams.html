@@ -1,0 +1,1528 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .tab-btn { transition: all 0.2s; }
+    .tab-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .diagram { display: none; }
+    .diagram.active { display: block; }
+
+    /* Nodes */
+    .node rect, .node path { stroke-width: 1.5; }
+    .arrow { fill: none; stroke-width: 1.5; marker-end: url(#arrowhead); }
+    .arrow-warn { fill: none; stroke-width: 1.5; stroke-dasharray: 6,3; marker-end: url(#arrowhead-warn); }
+
+    /* Colors using CSS vars to match theme */
+    .bg-ones    { fill: #6366f1; }
+    .bg-jira    { fill: #0ea5e9; }
+    .bg-gcp     { fill: #f97316; }
+    .bg-svc     { fill: #10b981; }
+    .bg-db      { fill: #8b5cf6; }
+    .bg-guard   { fill: #ef4444; }
+    .bg-transform { fill: #f59e0b; }
+    .bg-neutral { fill: var(--muted-foreground); }
+    .bg-decision { fill: #d946ef; }
+
+    text { font-family: inherit; font-size: 11px; fill: #fff; }
+    text.label { font-size: 10px; fill: var(--muted-foreground); font-weight: 500; }
+    text.dark { fill: #1e293b; }
+    text.section { font-size: 12px; font-weight: 700; fill: var(--foreground); }
+
+    line, path.conn { stroke: var(--border); stroke-width: 1.5; fill: none; }
+    .conn-ones  { stroke: #6366f1; stroke-width: 1.8; }
+    .conn-jira  { stroke: #0ea5e9; stroke-width: 1.8; }
+    .conn-pub   { stroke: #f97316; stroke-width: 1.8; stroke-dasharray: 5,3; }
+    .conn-db    { stroke: #8b5cf6; stroke-width: 1.5; stroke-dasharray: 3,3; }
+
+    .box-section {
+      fill: transparent;
+      stroke: var(--border);
+      stroke-width: 1;
+      stroke-dasharray: 4,4;
+      rx: 8;
+    }
+  </style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased">
+  <div class="bg-[var(--background)] min-h-screen p-4">
+
+    <!-- Header -->
+    <div class="mb-4">
+      <h1 class="text-xl font-bold text-[var(--foreground)]">ONES ↔ Jira Sync Service</h1>
+      <p class="text-sm text-[var(--muted-foreground)]">Architecture & Flow Diagrams</p>
+    </div>
+
+    <!-- Tabs -->
+    <div class="flex flex-wrap gap-2 mb-4">
+      <button class="tab-btn active text-xs px-3 py-1.5 rounded-full border border-[var(--border)] font-medium" onclick="showDiagram('arch')">🏗 System Architecture</button>
+      <button class="tab-btn text-xs px-3 py-1.5 rounded-full border border-[var(--border)] font-medium text-[var(--foreground)]" onclick="showDiagram('dev-prod')">🔀 Dev vs Prod Routes</button>
+      <button class="tab-btn text-xs px-3 py-1.5 rounded-full border border-[var(--border)] font-medium text-[var(--foreground)]" onclick="showDiagram('flow')">🔄 Core Sync Flow</button>
+      <button class="tab-btn text-xs px-3 py-1.5 rounded-full border border-[var(--border)] font-medium text-[var(--foreground)]" onclick="showDiagram('field')">🔧 Field Transform Pipeline</button>
+      <button class="tab-btn text-xs px-3 py-1.5 rounded-full border border-[var(--border)] font-medium text-[var(--foreground)]" onclick="showDiagram('cicd')">🚀 GitLab CI/CD</button>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════ -->
+    <!-- DIAGRAM 1: SYSTEM ARCHITECTURE                  -->
+    <!-- ═══════════════════════════════════════════════ -->
+    <div id="diag-arch" class="diagram active bg-[var(--card)] rounded-xl border border-[var(--border)] p-4 overflow-x-auto">
+      <svg viewBox="0 0 820 580" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr1" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#94a3b8"/></marker>
+          <marker id="arr-ones" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#6366f1"/></marker>
+          <marker id="arr-jira" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#0ea5e9"/></marker>
+          <marker id="arr-pub" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#f97316"/></marker>
+          <marker id="arr-db" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#8b5cf6"/></marker>
+          <marker id="arr-sm" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#10b981"/></marker>
+        </defs>
+
+        <!-- Section: External Systems -->
+        <rect x="10" y="10" width="170" height="240" rx="10" class="box-section"/>
+        <text x="95" y="28" text-anchor="middle" class="section">External Systems</text>
+
+        <!-- ONES Cloud -->
+        <rect x="25" y="40" width="140" height="90" rx="8" class="bg-ones"/>
+        <text x="95" y="58" text-anchor="middle" font-weight="700" font-size="12">ONES Cloud</text>
+        <text x="95" y="76" text-anchor="middle" font-size="10">📋 Issues (Projects A,B,C)</text>
+        <text x="95" y="92" text-anchor="middle" font-size="10">💬 Comments</text>
+        <text x="95" y="108" text-anchor="middle" font-size="10">📎 Attachments</text>
+        <text x="95" y="124" text-anchor="middle" font-size="10">🔔 App Events (Phase 2)</text>
+
+        <!-- Jira Cloud -->
+        <rect x="25" y="150" width="140" height="90" rx="8" class="bg-jira"/>
+        <text x="95" y="168" text-anchor="middle" font-weight="700" font-size="12">Jira Cloud</text>
+        <text x="95" y="186" text-anchor="middle" font-size="10">📋 Issues (PROJ A,B)</text>
+        <text x="95" y="202" text-anchor="middle" font-size="10">💬 Comments</text>
+        <text x="95" y="218" text-anchor="middle" font-size="10">📎 Attachments</text>
+        <text x="95" y="234" text-anchor="middle" font-size="10">🔔 Webhook events</text>
+
+        <!-- Section: GCP / Cloud Run -->
+        <rect x="200" y="10" width="420" height="390" rx="10" class="box-section"/>
+        <text x="410" y="28" text-anchor="middle" class="section">GCP — Cloud Run (asia-south1)</text>
+
+        <!-- Gateway Service -->
+        <rect x="215" y="40" width="185" height="200" rx="8" fill="#10b981"/>
+        <text x="307" y="60" text-anchor="middle" font-weight="700" font-size="12">SERVICE 1: GATEWAY</text>
+        <text x="307" y="80" text-anchor="middle" font-size="10">FastAPI — responds in &lt;200ms</text>
+        <rect x="228" y="92" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="308" y="107" text-anchor="middle" font-size="10">POST /webhooks/ones</text>
+        <rect x="228" y="118" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="308" y="133" text-anchor="middle" font-size="10">POST /webhooks/jira</text>
+        <rect x="228" y="144" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="308" y="159" text-anchor="middle" font-size="10">GET /internal/poll (scheduler)</text>
+        <rect x="228" y="170" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="308" y="185" text-anchor="middle" font-size="10">GET /health</text>
+        <rect x="228" y="196" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="308" y="211" text-anchor="middle" font-size="10">GET /admin/* (config, logs)</text>
+        <text x="307" y="230" text-anchor="middle" font-size="10">POST /admin/config/reload</text>
+
+        <!-- Worker Service -->
+        <rect x="420" y="40" width="185" height="340" rx="8" fill="#6366f1"/>
+        <text x="512" y="60" text-anchor="middle" font-weight="700" font-size="12">SERVICE 2: WORKER</text>
+        <text x="512" y="78" text-anchor="middle" font-size="10">FastAPI — Pub/Sub push handler</text>
+        <rect x="433" y="90" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="105" text-anchor="middle" font-size="10">① Loop Guard Check</text>
+        <rect x="433" y="116" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="131" text-anchor="middle" font-size="10">② Fetch Full Issue (ONES/Jira)</text>
+        <rect x="433" y="142" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="157" text-anchor="middle" font-size="10">③ Load Config (mapping.yaml)</text>
+        <rect x="433" y="168" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="183" text-anchor="middle" font-size="10">④ Hash-based Diff</text>
+        <rect x="433" y="194" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="209" text-anchor="middle" font-size="10">⑤ Field Type Transform</text>
+        <rect x="433" y="220" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="235" text-anchor="middle" font-size="10">⑥ Person Reconciliation</text>
+        <rect x="433" y="246" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="261" text-anchor="middle" font-size="10">⑦ HTML ↔ ADF Conversion</text>
+        <rect x="433" y="272" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="287" text-anchor="middle" font-size="10">⑧ Write to Destination</text>
+        <rect x="433" y="298" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="313" text-anchor="middle" font-size="10">⑨ Update twin_links (DB)</text>
+        <rect x="433" y="324" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="339" text-anchor="middle" font-size="10">⑩ Write Sync Log</text>
+        <rect x="433" y="350" width="160" height="22" rx="4" fill="rgba(0,0,0,0.25)"/>
+        <text x="513" y="365" text-anchor="middle" font-size="10">⑪ Write-back Traceability Link</text>
+
+        <!-- Arrow: Gateway → Worker (Pub/Sub) -->
+        <line x1="400" y1="130" x2="420" y2="130" stroke="#f97316" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-pub)"/>
+        <text x="410" y="122" text-anchor="middle" font-size="9" fill="#f97316">Pub/Sub</text>
+
+        <!-- Section: GCP Managed Services -->
+        <rect x="200" y="420" width="420" height="140" rx="10" class="box-section"/>
+        <text x="410" y="438" text-anchor="middle" class="section">GCP Managed Services</text>
+
+        <!-- Cloud Pub/Sub -->
+        <rect x="215" y="448" width="100" height="60" rx="8" class="bg-gcp"/>
+        <text x="265" y="468" text-anchor="middle" font-weight="700" font-size="11">Cloud</text>
+        <text x="265" y="482" text-anchor="middle" font-weight="700" font-size="11">Pub/Sub</text>
+        <text x="265" y="498" text-anchor="middle" font-size="9">topic: sync-events</text>
+
+        <!-- Cloud SQL -->
+        <rect x="330" y="448" width="100" height="60" rx="8" class="bg-db"/>
+        <text x="380" y="468" text-anchor="middle" font-weight="700" font-size="11">Cloud SQL</text>
+        <text x="380" y="484" text-anchor="middle" font-size="9">PostgreSQL 15</text>
+        <text x="380" y="498" text-anchor="middle" font-size="9">twin_links, users</text>
+        <text x="380" y="512" text-anchor="middle" font-size="9">sync_logs, DLQ</text>
+
+        <!-- Secret Manager -->
+        <rect x="445" y="448" width="100" height="60" rx="8" class="bg-svc"/>
+        <text x="495" y="468" text-anchor="middle" font-weight="700" font-size="11">Secret</text>
+        <text x="495" y="482" text-anchor="middle" font-weight="700" font-size="11">Manager</text>
+        <text x="495" y="498" text-anchor="middle" font-size="9">API Keys, tokens</text>
+        <text x="495" y="512" text-anchor="middle" font-size="9">DB credentials</text>
+
+        <!-- Cloud Storage -->
+        <rect x="215" y="520" width="100" height="32" rx="6" fill="#0284c7"/>
+        <text x="265" y="533" text-anchor="middle" font-size="10">Cloud Storage</text>
+        <text x="265" y="546" text-anchor="middle" font-size="9">mapping.yaml config</text>
+
+        <!-- Cloud Scheduler -->
+        <rect x="330" y="520" width="100" height="32" rx="6" fill="#0284c7"/>
+        <text x="380" y="533" text-anchor="middle" font-size="10">Cloud Scheduler</text>
+        <text x="380" y="546" text-anchor="middle" font-size="9">every 5 min (polling)</text>
+
+        <!-- Artifact Registry -->
+        <rect x="445" y="520" width="100" height="32" rx="6" fill="#0284c7"/>
+        <text x="495" y="533" text-anchor="middle" font-size="10">Artifact Registry</text>
+        <text x="495" y="546" text-anchor="middle" font-size="9">Docker images</text>
+
+        <!-- Section: CI/CD -->
+        <rect x="640" y="10" width="165" height="200" rx="10" class="box-section"/>
+        <text x="722" y="28" text-anchor="middle" class="section">CI/CD</text>
+
+        <rect x="655" y="40" width="135" height="40" rx="6" fill="#fc6d26"/>
+        <text x="722" y="55" text-anchor="middle" font-weight="700" font-size="11">GitLab</text>
+        <text x="722" y="70" text-anchor="middle" font-size="10">lint → test → build</text>
+
+        <rect x="655" y="90" width="135" height="40" rx="6" fill="#0ea5e9"/>
+        <text x="722" y="105" text-anchor="middle" font-weight="700" font-size="11">Push Image</text>
+        <text x="722" y="120" text-anchor="middle" font-size="10">→ Artifact Registry</text>
+
+        <rect x="655" y="140" width="135" height="40" rx="6" fill="#10b981"/>
+        <text x="722" y="155" text-anchor="middle" font-weight="700" font-size="11">Deploy Cloud Run</text>
+        <text x="722" y="170" text-anchor="middle" font-size="10">staging → (manual) prod</text>
+
+        <!-- Section: Observability -->
+        <rect x="640" y="220" width="165" height="170" rx="10" class="box-section"/>
+        <text x="722" y="238" text-anchor="middle" class="section">Observability</text>
+
+        <rect x="655" y="248" width="135" height="35" rx="6" fill="#dc2626"/>
+        <text x="722" y="263" text-anchor="middle" font-weight="700" font-size="11">Cloud Logging</text>
+        <text x="722" y="277" text-anchor="middle" font-size="10">Structured JSON logs</text>
+
+        <rect x="655" y="292" width="135" height="35" rx="6" fill="#b45309"/>
+        <text x="722" y="307" text-anchor="middle" font-weight="700" font-size="11">Cloud Monitoring</text>
+        <text x="722" y="321" text-anchor="middle" font-size="10">Alerts + dashboards</text>
+
+        <rect x="655" y="336" width="135" height="35" rx="6" fill="#4f46e5"/>
+        <text x="722" y="351" text-anchor="middle" font-weight="700" font-size="11">Cloud Trace</text>
+        <text x="722" y="365" text-anchor="middle" font-size="10">Distributed tracing</text>
+
+        <!-- ─── Connections ─── -->
+        <!-- ONES → Gateway -->
+        <path d="M165,85 C185,85 195,130 215,130" stroke="#6366f1" stroke-width="1.8" fill="none" stroke-dasharray="5,3" marker-end="url(#arr-ones)"/>
+        <text x="185" y="100" text-anchor="middle" font-size="9" fill="#6366f1">webhook</text>
+        <!-- Jira → Gateway -->
+        <path d="M165,195 C185,195 195,165 215,160" stroke="#0ea5e9" stroke-width="1.8" fill="none" stroke-dasharray="5,3" marker-end="url(#arr-jira)"/>
+        <text x="185" y="190" text-anchor="middle" font-size="9" fill="#0ea5e9">webhook</text>
+
+        <!-- Gateway → ONES (poll GET + write back) -->
+        <path d="M215,80 C185,75 175,85 165,85" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#arr-ones)"/>
+
+        <!-- Worker → ONES write -->
+        <path d="M420,280 C350,280 250,270 165,120" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#arr-ones)"/>
+
+        <!-- Worker → Jira write -->
+        <path d="M420,310 C380,310 300,300 165,210" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#arr-jira)"/>
+
+        <!-- Gateway → Pub/Sub -->
+        <path d="M307,250 L307,380 L265,380 L265,448" stroke="#f97316" stroke-width="1.8" fill="none" stroke-dasharray="5,3" marker-end="url(#arr-pub)"/>
+
+        <!-- Pub/Sub → Worker -->
+        <path d="M315,478 L380,478 L380,400 L512,400 L512,390" stroke="#f97316" stroke-width="1.8" fill="none" stroke-dasharray="5,3" marker-end="url(#arr-pub)"/>
+
+        <!-- Worker → Cloud SQL -->
+        <path d="M512,390 L512,400 L380,400 L380,448" stroke="#8b5cf6" stroke-width="1.5" fill="none" stroke-dasharray="3,3" marker-end="url(#arr-db)"/>
+
+        <!-- Worker → Secret Manager -->
+        <line x1="530" y1="390" x2="495" y2="448" stroke="#10b981" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#arr-sm)"/>
+
+        <!-- Cloud Scheduler → Gateway (polling) -->
+        <path d="M380,520 L380,410 L307,410 L307,250" stroke="#0284c7" stroke-width="1.5" fill="none" stroke-dasharray="4,4" marker-end="url(#arr1)"/>
+
+        <!-- Worker reads GCS config -->
+        <path d="M433,200 L265,200 L265,520" stroke="#0284c7" stroke-width="1.2" fill="none" stroke-dasharray="3,3" marker-end="url(#arr1)"/>
+
+        <!-- GitLab → Artifact Registry -->
+        <path d="M722,180 L722,520 L545,520 L545,530" stroke="#94a3b8" stroke-width="1.2" fill="none" stroke-dasharray="4,4" marker-end="url(#arr1)"/>
+      </svg>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════ -->
+    <!-- DIAGRAM: DEV VS PROD ROUTES                     -->
+    <!-- ═══════════════════════════════════════════════ -->
+    <div id="diag-dev-prod" class="diagram bg-[var(--card)] rounded-xl border border-[var(--border)] p-4 overflow-x-auto">
+      <svg viewBox="0 0 1020 620" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="dp-arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#94a3b8"/></marker>
+          <marker id="dp-ones" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#6366f1"/></marker>
+          <marker id="dp-jira" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#0ea5e9"/></marker>
+          <marker id="dp-pub" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#f97316"/></marker>
+          <marker id="dp-db" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#8b5cf6"/></marker>
+          <marker id="dp-ok" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#10b981"/></marker>
+        </defs>
+
+        <!-- ─────────────────────────────────────────────── -->
+        <!-- LEFT PANEL: DEV VERSION ROUTE                   -->
+        <!-- ─────────────────────────────────────────────── -->
+        <rect x="15" y="10" width="480" height="600" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+        
+        <!-- Header Dev -->
+        <rect x="25" y="20" width="460" height="36" rx="8" fill="#1e293b"/>
+        <text x="255" y="42" text-anchor="middle" font-weight="700" font-size="13" fill="#38bdf8">🛠️ DEVELOPMENT ROUTE (Local Docker Compose)</text>
+
+        <!-- Dev Sandbox Systems -->
+        <rect x="35" y="68" width="440" height="74" rx="8" fill="#1e293b" stroke="#475569" stroke-dasharray="4,4"/>
+        <text x="255" y="86" text-anchor="middle" font-weight="600" font-size="11" fill="#94a3b8">Target Systems: Test Sandboxes & Pre-Prod</text>
+        
+        <rect x="50" y="94" width="195" height="38" rx="6" fill="#6366f1"/>
+        <text x="147" y="110" text-anchor="middle" font-weight="700" font-size="11">ONES Test Instance</text>
+        <text x="147" y="124" text-anchor="middle" font-size="9" fill="#e0e7ff">ones-test.devops.jlr-apps.com</text>
+
+        <rect x="260" y="94" width="195" height="38" rx="6" fill="#0ea5e9"/>
+        <text x="357" y="110" text-anchor="middle" font-weight="700" font-size="11">Jira Pre-Prod Instance</text>
+        <text x="357" y="124" text-anchor="middle" font-size="9" fill="#e0f2fe">jira-preprod.devops.jlr-apps.com</text>
+
+        <!-- Direct Ingress arrows -->
+        <path d="M147,132 L147,175" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#dp-ones)"/>
+        <path d="M357,132 L357,175" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+        <text x="255" y="156" text-anchor="middle" font-size="9" fill="#94a3b8">Direct REST Polling (every 15s / manual) + Local Webhook</text>
+
+        <!-- Localhost Docker Compose Box -->
+        <rect x="35" y="175" width="440" height="330" rx="10" fill="#020617" stroke="#3b82f6" stroke-width="1.5"/>
+        <text x="50" y="196" font-weight="700" font-size="11" fill="#60a5fa">Local Workstation (Docker Compose Network: synchub_default)</text>
+
+        <!-- synchub_frontend -->
+        <rect x="50" y="210" width="195" height="95" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+        <text x="147" y="230" text-anchor="middle" font-weight="700" font-size="11" fill="#38bdf8">synchub_frontend</text>
+        <text x="147" y="246" text-anchor="middle" font-size="10" fill="#cbd5e1">Vite Dev Server (Port 5173)</text>
+        <text x="147" y="262" text-anchor="middle" font-size="9" fill="#94a3b8">React 18 + TS + Tailwind</text>
+        <text x="147" y="278" text-anchor="middle" font-size="9" fill="#64748b">Live HMR | Volume: ./frontend:/app</text>
+        <text x="147" y="294" text-anchor="middle" font-size="9" fill="#a5f3fc">frontend_node_modules (isolated)</text>
+
+        <!-- synchub_backend -->
+        <rect x="260" y="210" width="200" height="150" rx="8" fill="#1e293b" stroke="#10b981" stroke-width="1.2"/>
+        <text x="360" y="230" text-anchor="middle" font-weight="700" font-size="11" fill="#34d399">synchub_backend</text>
+        <text x="360" y="246" text-anchor="middle" font-size="10" fill="#cbd5e1">FastAPI Monolith (Port 8000)</text>
+        <rect x="270" y="255" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="268" text-anchor="middle" font-size="9" fill="#a7f3d0">Uvicorn --reload (Python 3.12)</text>
+        <rect x="270" y="277" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="290" text-anchor="middle" font-size="9" fill="#cbd5e1">In-Process Synchronous Pipeline</text>
+        <rect x="270" y="299" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="312" text-anchor="middle" font-size="9" fill="#cbd5e1">Diff Engine + User/Value Mapper</text>
+        <rect x="270" y="321" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="334" text-anchor="middle" font-size="9" fill="#cbd5e1">In-Memory Loop Guard TTL</text>
+        <text x="360" y="352" text-anchor="middle" font-size="9" fill="#64748b">Volume: ./backend/app:/app/app</text>
+
+        <!-- Proxy arrow between UI and Backend -->
+        <line x1="245" y1="245" x2="260" y2="245" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#dp-arr)"/>
+        <text x="252" y="238" text-anchor="middle" font-size="8" fill="#38bdf8">/api</text>
+
+        <!-- synchub_postgres -->
+        <rect x="50" y="330" width="195" height="85" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1.2"/>
+        <text x="147" y="350" text-anchor="middle" font-weight="700" font-size="11" fill="#c084fc">synchub_postgres</text>
+        <text x="147" y="366" text-anchor="middle" font-size="10" fill="#cbd5e1">PostgreSQL 15 Alpine (Port 5432)</text>
+        <text x="147" y="382" text-anchor="middle" font-size="9" fill="#94a3b8">Volume: postgres_data</text>
+        <text x="147" y="398" text-anchor="middle" font-size="9" fill="#a78bfa">twin_links, sync_logs, dlq, pairs</text>
+
+        <!-- DB Connection arrow -->
+        <path d="M260,345 L245,345" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#dp-db)"/>
+
+        <!-- Dev Config / Storage -->
+        <rect x="50" y="435" width="410" height="55" rx="6" fill="#111827" stroke="#475569" stroke-width="1"/>
+        <text x="65" y="455" font-weight="600" font-size="10" fill="#94a3b8">Local Environment & Settings Control:</text>
+        <text x="65" y="474" font-size="9" fill="#cbd5e1">• /config/.env (Settings UI managed) &nbsp;|&nbsp; • mapping.yaml fallback &nbsp;|&nbsp; • Hot config reload</text>
+
+        <!-- Dev Route Summary Pills -->
+        <rect x="35" y="520" width="440" height="75" rx="8" fill="#1e293b"/>
+        <text x="50" y="540" font-weight="700" font-size="10" fill="#38bdf8">DEVELOPMENT ROUTE CHARACTERISTICS:</text>
+        <text x="50" y="558" font-size="9" fill="#94a3b8">✓ Zero cloud bill / run completely offline or on company intranet</text>
+        <text x="50" y="572" font-size="9" fill="#94a3b8">✓ Fast iteration: Frontend HMR updates in &lt;100ms; backend reloads on save</text>
+        <text x="50" y="586" font-size="9" fill="#94a3b8">✓ In-process direct synchronous execution (no Pub/Sub needed for local debug)</text>
+
+        <!-- ─────────────────────────────────────────────── -->
+        <!-- RIGHT PANEL: PROD VERSION ROUTE                  -->
+        <!-- ─────────────────────────────────────────────── -->
+        <rect x="525" y="10" width="480" height="600" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+
+        <!-- Header Prod -->
+        <rect x="535" y="20" width="460" height="36" rx="8" fill="#1e293b"/>
+        <text x="765" y="42" text-anchor="middle" font-weight="700" font-size="13" fill="#10b981">🚀 PRODUCTION ROUTE (GCP Cloud Run & Enterprise HA)</text>
+
+        <!-- Prod Enterprise Systems -->
+        <rect x="545" y="68" width="440" height="74" rx="8" fill="#1e293b" stroke="#475569" stroke-dasharray="4,4"/>
+        <text x="765" y="86" text-anchor="middle" font-weight="600" font-size="11" fill="#94a3b8">Target Systems: Enterprise Production Tenants</text>
+        
+        <rect x="560" y="94" width="195" height="38" rx="6" fill="#4338ca"/>
+        <text x="657" y="110" text-anchor="middle" font-weight="700" font-size="11">ONES Production</text>
+        <text x="657" y="124" text-anchor="middle" font-size="9" fill="#c7d2fe">ones.com (Enterprise Cloud)</text>
+
+        <rect x="770" y="94" width="195" height="38" rx="6" fill="#0369a1"/>
+        <text x="867" y="110" text-anchor="middle" font-weight="700" font-size="11">Jira Enterprise</text>
+        <text x="867" y="124" text-anchor="middle" font-size="9" fill="#bae6fd">jira.devops.company.com (DC/Cloud)</text>
+
+        <!-- Cloud Armor / Ingress -->
+        <rect x="545" y="155" width="440" height="40" rx="6" fill="#1e1b4b" stroke="#6366f1" stroke-width="1.2"/>
+        <text x="765" y="172" text-anchor="middle" font-weight="700" font-size="10" fill="#a5b4fc">HTTPS Cloud Load Balancer + Google Cloud Armor (WAF & DDoS)</text>
+        <text x="765" y="186" text-anchor="middle" font-size="9" fill="#c7d2fe">SSL/TLS Termination &nbsp;|&nbsp; HMAC SHA-256 Webhook Verification &nbsp;|&nbsp; Rate Limiting</text>
+
+        <!-- Ingress arrow -->
+        <path d="M657,132 L657,155" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#dp-ones)"/>
+        <path d="M867,132 L867,155" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+
+        <!-- GCP Cloud Run Services Box -->
+        <rect x="545" y="205" width="440" height="300" rx="10" fill="#020617" stroke="#10b981" stroke-width="1.5"/>
+        <text x="560" y="224" font-weight="700" font-size="11" fill="#34d399">GCP Managed Cloud Run (asia-south1) — Event-Driven Microservices</text>
+
+        <!-- Service 1: Gateway -->
+        <rect x="560" y="235" width="135" height="120" rx="8" fill="#1e293b" stroke="#10b981" stroke-width="1.2"/>
+        <text x="627" y="253" text-anchor="middle" font-weight="700" font-size="10" fill="#34d399">GATEWAY SERVICE</text>
+        <text x="627" y="267" text-anchor="middle" font-size="9" fill="#a7f3d0">Cloud Run (1-10 instances)</text>
+        <rect x="566" y="275" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="287" text-anchor="middle" font-size="8" fill="#cbd5e1">Fast ACK &lt;200ms</text>
+        <rect x="566" y="297" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="309" text-anchor="middle" font-size="8" fill="#cbd5e1">HMAC Signature Check</text>
+        <rect x="566" y="319" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="331" text-anchor="middle" font-size="8" fill="#cbd5e1">Publishes to Pub/Sub</text>
+        <text x="627" y="347" text-anchor="middle" font-size="8" fill="#64748b">Min: 1 (Warm) | Max: 10</text>
+
+        <!-- Gateway arrow from LB -->
+        <path d="M627,195 L627,235" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#dp-ok)"/>
+
+        <!-- Cloud Pub/Sub Broker -->
+        <rect x="710" y="250" width="110" height="90" rx="8" fill="#ea580c"/>
+        <text x="765" y="272" text-anchor="middle" font-weight="700" font-size="10" fill="#fff">Google Cloud</text>
+        <text x="765" y="286" text-anchor="middle" font-weight="700" font-size="10" fill="#fff">Pub/Sub</text>
+        <text x="765" y="304" text-anchor="middle" font-size="8" fill="#ffedd5">topic: sync-events</text>
+        <text x="765" y="318" text-anchor="middle" font-size="8" fill="#fed7aa">dlq: sync-events-dlq</text>
+        <text x="765" y="330" text-anchor="middle" font-size="7" fill="#fff">Guaranteed Delivery</text>
+
+        <!-- Gateway to Pub/Sub -->
+        <line x1="695" y1="285" x2="710" y2="285" stroke="#f97316" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#dp-pub)"/>
+
+        <!-- Service 2: Worker -->
+        <rect x="835" y="235" width="135" height="120" rx="8" fill="#1e293b" stroke="#6366f1" stroke-width="1.2"/>
+        <text x="902" y="253" text-anchor="middle" font-weight="700" font-size="10" fill="#818cf8">WORKER SERVICE</text>
+        <text x="902" y="267" text-anchor="middle" font-size="9" fill="#c7d2fe">Cloud Run (1-20 instances)</text>
+        <rect x="841" y="275" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="287" text-anchor="middle" font-size="8" fill="#cbd5e1">Push Subscription Sub</text>
+        <rect x="841" y="297" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="309" text-anchor="middle" font-size="8" fill="#cbd5e1">Hash Diff & ADF/HTML</text>
+        <rect x="841" y="319" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="331" text-anchor="middle" font-size="8" fill="#cbd5e1">Bi-directional Writes</text>
+        <text x="902" y="347" text-anchor="middle" font-size="8" fill="#64748b">Auto-scales on Queue Depth</text>
+
+        <!-- Pub/Sub to Worker -->
+        <line x1="820" y1="285" x2="835" y2="285" stroke="#f97316" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#dp-pub)"/>
+
+        <!-- Cloud Scheduler -->
+        <rect x="560" y="365" width="135" height="42" rx="6" fill="#0369a1"/>
+        <text x="627" y="382" text-anchor="middle" font-weight="600" font-size="9" fill="#fff">Cloud Scheduler (Cron)</text>
+        <text x="627" y="396" text-anchor="middle" font-size="8" fill="#bae6fd">Every 5m Reconciliation Poll</text>
+        <path d="M627,365 L627,355" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+
+        <!-- Enterprise Data & Secrets -->
+        <rect x="710" y="365" width="260" height="60" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1"/>
+        <text x="840" y="382" text-anchor="middle" font-weight="700" font-size="10" fill="#c084fc">Cloud SQL (Postgres 15 HA) & Secret Mgr</text>
+        <text x="840" y="398" text-anchor="middle" font-size="8" fill="#cbd5e1">Regional Multi-Zone HA &nbsp;|&nbsp; Auto-Failover &nbsp;|&nbsp; Private VPC Peering</text>
+        <text x="840" y="412" text-anchor="middle" font-size="8" fill="#94a3b8">Runtime Secrets: ONES/Jira tokens injected via GCP IAM</text>
+        
+        <!-- Worker to DB connection -->
+        <path d="M902,355 L902,365" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#dp-db)"/>
+
+        <!-- Cloud Run Frontend SPA -->
+        <rect x="560" y="435" width="410" height="55" rx="6" fill="#1e1b4b" stroke="#4f46e5" stroke-width="1"/>
+        <text x="765" y="455" text-anchor="middle" font-weight="700" font-size="10" fill="#a5b4fc">Admin UI: Cloud Run Frontend (Nginx 1.25 Alpine) + Cloud CDN</text>
+        <text x="765" y="472" text-anchor="middle" font-size="8" fill="#cbd5e1">Protected by Identity-Aware Proxy (IAP) / Corporate SSO &nbsp;|&nbsp; HTTPS &nbsp;|&nbsp; Static Asset Caching</text>
+
+        <!-- Prod Route Summary Pills -->
+        <rect x="545" y="520" width="440" height="75" rx="8" fill="#1e293b"/>
+        <text x="560" y="540" font-weight="700" font-size="10" fill="#10b981">PRODUCTION ROUTE CHARACTERISTICS:</text>
+        <text x="560" y="558" font-size="9" fill="#94a3b8">✓ Decoupled asynchronous queue eliminates webhook dropouts during burst loads</text>
+        <text x="560" y="572" font-size="9" fill="#94a3b8">✓ High Availability: Regional Cloud SQL failover + multi-instance Cloud Run scale</text>
+        <text x="560" y="586" font-size="9" fill="#94a3b8">✓ Enterprise security: Cloud Armor WAF, HMAC verification, IAM Secret Manager</text>
+      </svg>
+    </div>
+
+
+    <!-- ═══════════════════════════════════════════════ -->
+    <!-- DIAGRAM 2: CORE SYNC FLOW                       -->
+    <!-- ═══════════════════════════════════════════════ -->
+    <div id="diag-flow" class="diagram bg-[var(--card)] rounded-xl border border-[var(--border)] p-4 overflow-x-auto">
+      <svg viewBox="0 0 780 900" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="a2" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#64748b"/></marker>
+          <marker id="a2-ok" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#10b981"/></marker>
+          <marker id="a2-err" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#ef4444"/></marker>
+          <marker id="a2-warn" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#f59e0b"/></marker>
+        </defs>
+
+        <!-- Helper macros via groups -->
+        <!-- Column headers -->
+        <text x="140" y="20" text-anchor="middle" class="section" font-size="13">ONES Side</text>
+        <text x="390" y="20" text-anchor="middle" class="section" font-size="13">Sync Engine (Worker)</text>
+        <text x="640" y="20" text-anchor="middle" class="section" font-size="13">Jira Side</text>
+
+        <!-- Vertical lane dividers -->
+        <line x1="265" y1="30" x2="265" y2="870" stroke-dasharray="4,4" stroke="var(--border)" stroke-width="1"/>
+        <line x1="515" y1="30" x2="515" y2="870" stroke-dasharray="4,4" stroke="var(--border)" stroke-width="1"/>
+
+        <!-- ── Step 0: Trigger sources ── -->
+        <!-- ONES event / poll -->
+        <rect x="40" y="40" width="200" height="50" rx="8" class="bg-ones"/>
+        <text x="140" y="60" text-anchor="middle" font-weight="700">ONES Event Fires</text>
+        <text x="140" y="76" text-anchor="middle" font-size="10">issue:created / issue:updated</text>
+
+        <!-- Jira event -->
+        <rect x="540" y="40" width="200" height="50" rx="8" class="bg-jira"/>
+        <text x="640" y="60" text-anchor="middle" font-weight="700">Jira Webhook Fires</text>
+        <text x="640" y="76" text-anchor="middle" font-size="10">jira:issue_created / updated</text>
+
+        <!-- ── Step 1: Gateway receives → 200 → Pub/Sub ── -->
+        <rect x="290" y="40" width="200" height="50" rx="8" class="bg-svc"/>
+        <text x="390" y="58" text-anchor="middle" font-weight="700">Gateway receives</text>
+        <text x="390" y="74" text-anchor="middle" font-size="10">→ Return 200 immediately</text>
+
+        <!-- Arrows into Gateway -->
+        <path d="M240,65 L290,65" stroke="#6366f1" stroke-width="1.8" fill="none" marker-end="url(#a2)"/>
+        <path d="M540,65 L490,65" stroke="#0ea5e9" stroke-width="1.8" fill="none" marker-end="url(#a2)"/>
+
+        <!-- Arrow: Gateway → Pub/Sub publish -->
+        <rect x="290" y="120" width="200" height="36" rx="8" class="bg-gcp"/>
+        <text x="390" y="135" text-anchor="middle" font-weight="700">Publish to Cloud Pub/Sub</text>
+        <text x="390" y="149" text-anchor="middle" font-size="10">{ source, event_type, payload }</text>
+        <path d="M390,90 L390,120" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+        <!-- Arrow: Pub/Sub → Worker -->
+        <rect x="290" y="188" width="200" height="36" rx="8" class="bg-db"/>
+        <text x="390" y="203" text-anchor="middle" font-weight="700">Worker receives message</text>
+        <text x="390" y="217" text-anchor="middle" font-size="10">POST /worker (Pub/Sub push)</text>
+        <path d="M390,156 L390,188" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+        <!-- ── LOOP GUARD ── -->
+        <rect x="265" y="256" width="250" height="50" rx="8" class="bg-guard"/>
+        <text x="390" y="276" text-anchor="middle" font-weight="700">🛡 LOOP GUARD CHECK</text>
+        <text x="390" y="292" text-anchor="middle" font-size="10">Did WE write this? Label / debounce?</text>
+        <path d="M390,224 L390,256" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+        <!-- Loop guard → skip -->
+        <rect x="560" y="264" width="140" height="34" rx="6" fill="#64748b"/>
+        <text x="630" y="278" text-anchor="middle" font-size="10" font-weight="700">SKIP (our own write)</text>
+        <text x="630" y="292" text-anchor="middle" font-size="9">Ack Pub/Sub msg</text>
+        <path d="M515,281 L560,281" stroke="#ef4444" stroke-width="1.5" fill="none" marker-end="url(#a2-err)"/>
+        <text x="537" y="274" font-size="9" fill="#ef4444">YES</text>
+
+        <!-- Loop guard → proceed -->
+        <path d="M390,306 L390,330" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#a2-ok)"/>
+        <text x="398" y="322" font-size="9" fill="#10b981">NO → proceed</text>
+
+        <!-- ── Lookup twin ── -->
+        <rect x="265" y="330" width="250" height="50" rx="8" class="bg-db"/>
+        <text x="390" y="350" text-anchor="middle" font-weight="700">🔗 Twin Link Lookup</text>
+        <text x="390" y="366" text-anchor="middle" font-size="10">SELECT * FROM twin_links WHERE ones_id=?</text>
+
+        <!-- twin → new vs existing -->
+        <rect x="40" y="412" width="160" height="34" rx="6" fill="#10b981"/>
+        <text x="120" y="426" text-anchor="middle" font-size="10" font-weight="700">NEW: No twin found</text>
+        <text x="120" y="440" text-anchor="middle" font-size="9">→ CREATE path</text>
+        <path d="M265,362 L120,362 L120,412" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#a2-ok)"/>
+        <text x="188" y="355" font-size="9" fill="#10b981">not found</text>
+
+        <rect x="560" y="412" width="160" height="34" rx="6" fill="#f59e0b"/>
+        <text x="640" y="426" text-anchor="middle" font-size="10" font-weight="700">EXISTING: Twin found</text>
+        <text x="640" y="440" text-anchor="middle" font-size="9">→ UPDATE path</text>
+        <path d="M515,362 L640,362 L640,412" stroke="#f59e0b" stroke-width="1.5" fill="none" marker-end="url(#a2-warn)"/>
+        <text x="568" y="355" font-size="9" fill="#f59e0b">found</text>
+
+        <!-- Both converge into fetch full state -->
+        <rect x="265" y="478" width="250" height="50" rx="8" fill="#0ea5e9"/>
+        <text x="390" y="498" text-anchor="middle" font-weight="700">📥 Fetch Full Issue State</text>
+        <text x="390" y="514" text-anchor="middle" font-size="10">Always GET full issue (payload is partial)</text>
+        <path d="M120,446 L120,504 L265,504" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+        <path d="M640,446 L640,504 L515,504" stroke="#f59e0b" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+        <!-- ── Hash diff ── -->
+        <rect x="265" y="560" width="250" height="50" rx="8" class="bg-transform"/>
+        <text x="390" y="580" text-anchor="middle" font-weight="700">🔍 Hash-Based Diff</text>
+        <text x="390" y="596" text-anchor="middle" font-size="10">Compare field values vs stored hashes</text>
+        <path d="M390,528 L390,560" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+        <!-- diff: no changes -->
+        <rect x="560" y="572" width="145" height="34" rx="6" fill="#64748b"/>
+        <text x="632" y="586" text-anchor="middle" font-size="10" font-weight="700">No changes detected</text>
+        <text x="632" y="600" text-anchor="middle" font-size="9">→ Ack, done</text>
+        <path d="M515,585 L560,585" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+        <text x="535" y="578" font-size="9" fill="#64748b">same</text>
+
+        <!-- diff: changed → transform pipeline -->
+        <path d="M390,610 L390,636" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+        <text x="398" y="627" font-size="9" fill="#10b981">changed fields →</text>
+
+        <!-- ── Transform pipeline ── -->
+        <rect x="265" y="636" width="250" height="70" rx="8" fill="#7c3aed"/>
+        <text x="390" y="656" text-anchor="middle" font-weight="700">🔧 Transform Pipeline</text>
+        <text x="390" y="672" text-anchor="middle" font-size="10">Field type handlers:</text>
+        <text x="390" y="686" text-anchor="middle" font-size="9">text · rich_text · select · user</text>
+        <text x="390" y="700" text-anchor="middle" font-size="9">status · multiselect · number · date</text>
+
+        <!-- Conflict Check -->
+        <rect x="265" y="740" width="250" height="50" rx="8" class="bg-guard"/>
+        <text x="390" y="760" text-anchor="middle" font-weight="700">⚖️ Conflict &amp; Direction Check</text>
+        <text x="390" y="776" text-anchor="middle" font-size="10">Direction check &amp; Last-Write-Wins (syncs to ONES)</text>
+        <path d="M390,706 L390,740" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+        <!-- unidirectional skip -->
+        <rect x="560" y="752" width="145" height="34" rx="6" fill="#64748b"/>
+        <text x="632" y="766" text-anchor="middle" font-size="10" font-weight="700">Wrong direction → skip</text>
+        <text x="632" y="780" text-anchor="middle" font-size="9">Log: skipped</text>
+        <path d="M515,765 L560,765" stroke="#ef4444" stroke-width="1.5" fill="none" marker-end="url(#a2-err)"/>
+        <text x="535" y="757" font-size="9" fill="#ef4444">SKIP</text>
+
+        <!-- write to destination -->
+        <rect x="265" y="822" width="250" height="50" rx="8" class="bg-svc"/>
+        <text x="390" y="842" text-anchor="middle" font-weight="700">✅ Write to Destination API</text>
+        <text x="390" y="858" text-anchor="middle" font-size="10">Update twin_links hash · Write sync_log</text>
+        <path d="M390,790 L390,822" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#a2-ok)"/>
+        <text x="398" y="810" font-size="9" fill="#10b981">SYNC → write</text>
+      </svg>
+    </div>
+
+
+
+    <!-- ═══════════════════════════════════════════════ -->
+    <!-- DIAGRAM: DEV VS PROD ROUTES                     -->
+    <!-- ═══════════════════════════════════════════════ -->
+    <div id="diag-dev-prod" class="diagram bg-[var(--card)] rounded-xl border border-[var(--border)] p-4 overflow-x-auto">
+      <svg viewBox="0 0 1020 620" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="dp-arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#94a3b8"/></marker>
+          <marker id="dp-ones" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#6366f1"/></marker>
+          <marker id="dp-jira" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#0ea5e9"/></marker>
+          <marker id="dp-pub" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#f97316"/></marker>
+          <marker id="dp-db" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#8b5cf6"/></marker>
+          <marker id="dp-ok" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#10b981"/></marker>
+        </defs>
+
+        <!-- ─────────────────────────────────────────────── -->
+        <!-- LEFT PANEL: DEV VERSION ROUTE                   -->
+        <!-- ─────────────────────────────────────────────── -->
+        <rect x="15" y="10" width="480" height="600" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+        
+        <!-- Header Dev -->
+        <rect x="25" y="20" width="460" height="36" rx="8" fill="#1e293b"/>
+        <text x="255" y="42" text-anchor="middle" font-weight="700" font-size="13" fill="#38bdf8">🛠️ DEVELOPMENT ROUTE (Local Docker Compose)</text>
+
+        <!-- Dev Sandbox Systems -->
+        <rect x="35" y="68" width="440" height="74" rx="8" fill="#1e293b" stroke="#475569" stroke-dasharray="4,4"/>
+        <text x="255" y="86" text-anchor="middle" font-weight="600" font-size="11" fill="#94a3b8">Target Systems: Test Sandboxes & Pre-Prod</text>
+        
+        <rect x="50" y="94" width="195" height="38" rx="6" fill="#6366f1"/>
+        <text x="147" y="110" text-anchor="middle" font-weight="700" font-size="11">ONES Test Instance</text>
+        <text x="147" y="124" text-anchor="middle" font-size="9" fill="#e0e7ff">ones-test.devops.jlr-apps.com</text>
+
+        <rect x="260" y="94" width="195" height="38" rx="6" fill="#0ea5e9"/>
+        <text x="357" y="110" text-anchor="middle" font-weight="700" font-size="11">Jira Pre-Prod Instance</text>
+        <text x="357" y="124" text-anchor="middle" font-size="9" fill="#e0f2fe">jira-preprod.devops.jlr-apps.com</text>
+
+        <!-- Direct Ingress arrows -->
+        <path d="M147,132 L147,175" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#dp-ones)"/>
+        <path d="M357,132 L357,175" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+        <text x="255" y="156" text-anchor="middle" font-size="9" fill="#94a3b8">Direct REST Polling (every 15s / manual) + Local Webhook</text>
+
+        <!-- Localhost Docker Compose Box -->
+        <rect x="35" y="175" width="440" height="330" rx="10" fill="#020617" stroke="#3b82f6" stroke-width="1.5"/>
+        <text x="50" y="196" font-weight="700" font-size="11" fill="#60a5fa">Local Workstation (Docker Compose Network: synchub_default)</text>
+
+        <!-- synchub_frontend -->
+        <rect x="50" y="210" width="195" height="95" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+        <text x="147" y="230" text-anchor="middle" font-weight="700" font-size="11" fill="#38bdf8">synchub_frontend</text>
+        <text x="147" y="246" text-anchor="middle" font-size="10" fill="#cbd5e1">Vite Dev Server (Port 5173)</text>
+        <text x="147" y="262" text-anchor="middle" font-size="9" fill="#94a3b8">React 18 + TS + Tailwind</text>
+        <text x="147" y="278" text-anchor="middle" font-size="9" fill="#64748b">Live HMR | Volume: ./frontend:/app</text>
+        <text x="147" y="294" text-anchor="middle" font-size="9" fill="#a5f3fc">frontend_node_modules (isolated)</text>
+
+        <!-- synchub_backend -->
+        <rect x="260" y="210" width="200" height="150" rx="8" fill="#1e293b" stroke="#10b981" stroke-width="1.2"/>
+        <text x="360" y="230" text-anchor="middle" font-weight="700" font-size="11" fill="#34d399">synchub_backend</text>
+        <text x="360" y="246" text-anchor="middle" font-size="10" fill="#cbd5e1">FastAPI Monolith (Port 8000)</text>
+        <rect x="270" y="255" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="268" text-anchor="middle" font-size="9" fill="#a7f3d0">Uvicorn --reload (Python 3.12)</text>
+        <rect x="270" y="277" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="290" text-anchor="middle" font-size="9" fill="#cbd5e1">In-Process Synchronous Pipeline</text>
+        <rect x="270" y="299" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="312" text-anchor="middle" font-size="9" fill="#cbd5e1">Diff Engine + User/Value Mapper</text>
+        <rect x="270" y="321" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="334" text-anchor="middle" font-size="9" fill="#cbd5e1">In-Memory Loop Guard TTL</text>
+        <text x="360" y="352" text-anchor="middle" font-size="9" fill="#64748b">Volume: ./backend/app:/app/app</text>
+
+        <!-- Proxy arrow between UI and Backend -->
+        <line x1="245" y1="245" x2="260" y2="245" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#dp-arr)"/>
+        <text x="252" y="238" text-anchor="middle" font-size="8" fill="#38bdf8">/api</text>
+
+        <!-- synchub_postgres -->
+        <rect x="50" y="330" width="195" height="85" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1.2"/>
+        <text x="147" y="350" text-anchor="middle" font-weight="700" font-size="11" fill="#c084fc">synchub_postgres</text>
+        <text x="147" y="366" text-anchor="middle" font-size="10" fill="#cbd5e1">PostgreSQL 15 Alpine (Port 5432)</text>
+        <text x="147" y="382" text-anchor="middle" font-size="9" fill="#94a3b8">Volume: postgres_data</text>
+        <text x="147" y="398" text-anchor="middle" font-size="9" fill="#a78bfa">twin_links, sync_logs, dlq, pairs</text>
+
+        <!-- DB Connection arrow -->
+        <path d="M260,345 L245,345" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#dp-db)"/>
+
+        <!-- Dev Config / Storage -->
+        <rect x="50" y="435" width="410" height="55" rx="6" fill="#111827" stroke="#475569" stroke-width="1"/>
+        <text x="65" y="455" font-weight="600" font-size="10" fill="#94a3b8">Local Environment & Settings Control:</text>
+        <text x="65" y="474" font-size="9" fill="#cbd5e1">• /config/.env (Settings UI managed) &nbsp;|&nbsp; • mapping.yaml fallback &nbsp;|&nbsp; • Hot config reload</text>
+
+        <!-- Dev Route Summary Pills -->
+        <rect x="35" y="520" width="440" height="75" rx="8" fill="#1e293b"/>
+        <text x="50" y="540" font-weight="700" font-size="10" fill="#38bdf8">DEVELOPMENT ROUTE CHARACTERISTICS:</text>
+        <text x="50" y="558" font-size="9" fill="#94a3b8">✓ Zero cloud bill / run completely offline or on company intranet</text>
+        <text x="50" y="572" font-size="9" fill="#94a3b8">✓ Fast iteration: Frontend HMR updates in &lt;100ms; backend reloads on save</text>
+        <text x="50" y="586" font-size="9" fill="#94a3b8">✓ In-process direct synchronous execution (no Pub/Sub needed for local debug)</text>
+
+        <!-- ─────────────────────────────────────────────── -->
+        <!-- RIGHT PANEL: PROD VERSION ROUTE                  -->
+        <!-- ─────────────────────────────────────────────── -->
+        <rect x="525" y="10" width="480" height="600" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+
+        <!-- Header Prod -->
+        <rect x="535" y="20" width="460" height="36" rx="8" fill="#1e293b"/>
+        <text x="765" y="42" text-anchor="middle" font-weight="700" font-size="13" fill="#10b981">🚀 PRODUCTION ROUTE (GCP Cloud Run & Enterprise HA)</text>
+
+        <!-- Prod Enterprise Systems -->
+        <rect x="545" y="68" width="440" height="74" rx="8" fill="#1e293b" stroke="#475569" stroke-dasharray="4,4"/>
+        <text x="765" y="86" text-anchor="middle" font-weight="600" font-size="11" fill="#94a3b8">Target Systems: Enterprise Production Tenants</text>
+        
+        <rect x="560" y="94" width="195" height="38" rx="6" fill="#4338ca"/>
+        <text x="657" y="110" text-anchor="middle" font-weight="700" font-size="11">ONES Production</text>
+        <text x="657" y="124" text-anchor="middle" font-size="9" fill="#c7d2fe">ones.com (Enterprise Cloud)</text>
+
+        <rect x="770" y="94" width="195" height="38" rx="6" fill="#0369a1"/>
+        <text x="867" y="110" text-anchor="middle" font-weight="700" font-size="11">Jira Enterprise</text>
+        <text x="867" y="124" text-anchor="middle" font-size="9" fill="#bae6fd">jira.devops.company.com (DC/Cloud)</text>
+
+        <!-- Cloud Armor / Ingress -->
+        <rect x="545" y="155" width="440" height="40" rx="6" fill="#1e1b4b" stroke="#6366f1" stroke-width="1.2"/>
+        <text x="765" y="172" text-anchor="middle" font-weight="700" font-size="10" fill="#a5b4fc">HTTPS Cloud Load Balancer + Google Cloud Armor (WAF & DDoS)</text>
+        <text x="765" y="186" text-anchor="middle" font-size="9" fill="#c7d2fe">SSL/TLS Termination &nbsp;|&nbsp; HMAC SHA-256 Webhook Verification &nbsp;|&nbsp; Rate Limiting</text>
+
+        <!-- Ingress arrow -->
+        <path d="M657,132 L657,155" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#dp-ones)"/>
+        <path d="M867,132 L867,155" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+
+        <!-- GCP Cloud Run Services Box -->
+        <rect x="545" y="205" width="440" height="300" rx="10" fill="#020617" stroke="#10b981" stroke-width="1.5"/>
+        <text x="560" y="224" font-weight="700" font-size="11" fill="#34d399">GCP Managed Cloud Run (asia-south1) — Event-Driven Microservices</text>
+
+        <!-- Service 1: Gateway -->
+        <rect x="560" y="235" width="135" height="120" rx="8" fill="#1e293b" stroke="#10b981" stroke-width="1.2"/>
+        <text x="627" y="253" text-anchor="middle" font-weight="700" font-size="10" fill="#34d399">GATEWAY SERVICE</text>
+        <text x="627" y="267" text-anchor="middle" font-size="9" fill="#a7f3d0">Cloud Run (1-10 instances)</text>
+        <rect x="566" y="275" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="287" text-anchor="middle" font-size="8" fill="#cbd5e1">Fast ACK &lt;200ms</text>
+        <rect x="566" y="297" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="309" text-anchor="middle" font-size="8" fill="#cbd5e1">HMAC Signature Check</text>
+        <rect x="566" y="319" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="331" text-anchor="middle" font-size="8" fill="#cbd5e1">Publishes to Pub/Sub</text>
+        <text x="627" y="347" text-anchor="middle" font-size="8" fill="#64748b">Min: 1 (Warm) | Max: 10</text>
+
+        <!-- Gateway arrow from LB -->
+        <path d="M627,195 L627,235" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#dp-ok)"/>
+
+        <!-- Cloud Pub/Sub Broker -->
+        <rect x="710" y="250" width="110" height="90" rx="8" fill="#ea580c"/>
+        <text x="765" y="272" text-anchor="middle" font-weight="700" font-size="10" fill="#fff">Google Cloud</text>
+        <text x="765" y="286" text-anchor="middle" font-weight="700" font-size="10" fill="#fff">Pub/Sub</text>
+        <text x="765" y="304" text-anchor="middle" font-size="8" fill="#ffedd5">topic: sync-events</text>
+        <text x="765" y="318" text-anchor="middle" font-size="8" fill="#fed7aa">dlq: sync-events-dlq</text>
+        <text x="765" y="330" text-anchor="middle" font-size="7" fill="#fff">Guaranteed Delivery</text>
+
+        <!-- Gateway to Pub/Sub -->
+        <line x1="695" y1="285" x2="710" y2="285" stroke="#f97316" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#dp-pub)"/>
+
+        <!-- Service 2: Worker -->
+        <rect x="835" y="235" width="135" height="120" rx="8" fill="#1e293b" stroke="#6366f1" stroke-width="1.2"/>
+        <text x="902" y="253" text-anchor="middle" font-weight="700" font-size="10" fill="#818cf8">WORKER SERVICE</text>
+        <text x="902" y="267" text-anchor="middle" font-size="9" fill="#c7d2fe">Cloud Run (1-20 instances)</text>
+        <rect x="841" y="275" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="287" text-anchor="middle" font-size="8" fill="#cbd5e1">Push Subscription Sub</text>
+        <rect x="841" y="297" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="309" text-anchor="middle" font-size="8" fill="#cbd5e1">Hash Diff & ADF/HTML</text>
+        <rect x="841" y="319" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="331" text-anchor="middle" font-size="8" fill="#cbd5e1">Bi-directional Writes</text>
+        <text x="902" y="347" text-anchor="middle" font-size="8" fill="#64748b">Auto-scales on Queue Depth</text>
+
+        <!-- Pub/Sub to Worker -->
+        <line x1="820" y1="285" x2="835" y2="285" stroke="#f97316" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#dp-pub)"/>
+
+        <!-- Cloud Scheduler -->
+        <rect x="560" y="365" width="135" height="42" rx="6" fill="#0369a1"/>
+        <text x="627" y="382" text-anchor="middle" font-weight="600" font-size="9" fill="#fff">Cloud Scheduler (Cron)</text>
+        <text x="627" y="396" text-anchor="middle" font-size="8" fill="#bae6fd">Every 5m Reconciliation Poll</text>
+        <path d="M627,365 L627,355" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+
+        <!-- Enterprise Data & Secrets -->
+        <rect x="710" y="365" width="260" height="60" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1"/>
+        <text x="840" y="382" text-anchor="middle" font-weight="700" font-size="10" fill="#c084fc">Cloud SQL (Postgres 15 HA) & Secret Mgr</text>
+        <text x="840" y="398" text-anchor="middle" font-size="8" fill="#cbd5e1">Regional Multi-Zone HA &nbsp;|&nbsp; Auto-Failover &nbsp;|&nbsp; Private VPC Peering</text>
+        <text x="840" y="412" text-anchor="middle" font-size="8" fill="#94a3b8">Runtime Secrets: ONES/Jira tokens injected via GCP IAM</text>
+        
+        <!-- Worker to DB connection -->
+        <path d="M902,355 L902,365" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#dp-db)"/>
+
+        <!-- Cloud Run Frontend SPA -->
+        <rect x="560" y="435" width="410" height="55" rx="6" fill="#1e1b4b" stroke="#4f46e5" stroke-width="1"/>
+        <text x="765" y="455" text-anchor="middle" font-weight="700" font-size="10" fill="#a5b4fc">Admin UI: Cloud Run Frontend (Nginx 1.25 Alpine) + Cloud CDN</text>
+        <text x="765" y="472" text-anchor="middle" font-size="8" fill="#cbd5e1">Protected by Identity-Aware Proxy (IAP) / Corporate SSO &nbsp;|&nbsp; HTTPS &nbsp;|&nbsp; Static Asset Caching</text>
+
+        <!-- Prod Route Summary Pills -->
+        <rect x="545" y="520" width="440" height="75" rx="8" fill="#1e293b"/>
+        <text x="560" y="540" font-weight="700" font-size="10" fill="#10b981">PRODUCTION ROUTE CHARACTERISTICS:</text>
+        <text x="560" y="558" font-size="9" fill="#94a3b8">✓ Decoupled asynchronous queue eliminates webhook dropouts during burst loads</text>
+        <text x="560" y="572" font-size="9" fill="#94a3b8">✓ High Availability: Regional Cloud SQL failover + multi-instance Cloud Run scale</text>
+        <text x="560" y="586" font-size="9" fill="#94a3b8">✓ Enterprise security: Cloud Armor WAF, HMAC verification, IAM Secret Manager</text>
+      </svg>
+    </div>
+
+
+    <!-- ═══════════════════════════════════════════════ -->
+    <!-- DIAGRAM 3: FIELD TRANSFORM PIPELINE             -->
+    <!-- ═══════════════════════════════════════════════ -->
+    <div id="diag-field" class="diagram bg-[var(--card)] rounded-xl border border-[var(--border)] p-4 overflow-x-auto">
+      <svg viewBox="0 0 760 620" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="a3" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#64748b"/></marker>
+        </defs>
+
+        <!-- Pipeline Header -->
+        <text x="380" y="20" text-anchor="middle" class="section" font-size="14">Field Transform Pipeline (per field)</text>
+        <text x="380" y="38" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">ONES value → canonical → Jira value  (or reverse)</text>
+
+        <!-- Pipeline stages (horizontal) -->
+        <!-- Stage boxes -->
+        <g>
+          <!-- Stage 1: RAW -->
+          <rect x="10" y="60" width="95" height="70" rx="8" fill="#6366f1"/>
+          <text x="57" y="85" text-anchor="middle" font-weight="700" font-size="11">① RAW</text>
+          <text x="57" y="101" text-anchor="middle" font-size="9">Get value from</text>
+          <text x="57" y="114" text-anchor="middle" font-size="9">ONES or Jira</text>
+          <text x="57" y="126" text-anchor="middle" font-size="9">API response</text>
+
+          <!-- Stage 2: Detect -->
+          <rect x="120" y="60" width="95" height="70" rx="8" fill="#7c3aed"/>
+          <text x="167" y="85" text-anchor="middle" font-weight="700" font-size="11">② Detect</text>
+          <text x="167" y="101" text-anchor="middle" font-size="9">null vs undefined</text>
+          <text x="167" y="114" text-anchor="middle" font-size="9">null = cleared</text>
+          <text x="167" y="126" text-anchor="middle" font-size="9">undefined = skip</text>
+
+          <!-- Stage 3: Deserialise -->
+          <rect x="230" y="60" width="95" height="70" rx="8" fill="#0ea5e9"/>
+          <text x="277" y="80" text-anchor="middle" font-weight="700" font-size="11">③ Deserialise</text>
+          <text x="277" y="96" text-anchor="middle" font-size="9">Type-specific</text>
+          <text x="277" y="108" text-anchor="middle" font-size="9">HTML→DOM</text>
+          <text x="277" y="120" text-anchor="middle" font-size="9">ADF→tree</text>
+          <text x="277" y="132" text-anchor="middle" font-size="9">date→epoch</text>
+
+          <!-- Stage 4: Canonicalise -->
+          <rect x="340" y="60" width="95" height="70" rx="8" fill="#059669"/>
+          <text x="387" y="80" text-anchor="middle" font-weight="700" font-size="10">④ Canonicalise</text>
+          <text x="387" y="96" text-anchor="middle" font-size="9">Normalise to</text>
+          <text x="387" y="108" text-anchor="middle" font-size="9">system-neutral</text>
+          <text x="387" y="120" text-anchor="middle" font-size="9">form + sort</text>
+          <text x="387" y="132" text-anchor="middle" font-size="9">arrays etc.</text>
+
+          <!-- Stage 5: Hash -->
+          <rect x="450" y="60" width="95" height="70" rx="8" fill="#b45309"/>
+          <text x="497" y="85" text-anchor="middle" font-weight="700" font-size="11">⑤ Hash</text>
+          <text x="497" y="101" text-anchor="middle" font-size="9">SHA-256 of</text>
+          <text x="497" y="113" text-anchor="middle" font-size="9">canonical form</text>
+          <text x="497" y="125" text-anchor="middle" font-size="9">Compare vs DB</text>
+          <text x="497" y="137" text-anchor="middle" font-size="9">→ skip if same</text>
+
+          <!-- Stage 6: Transform -->
+          <rect x="560" y="60" width="95" height="70" rx="8" fill="#dc2626"/>
+          <text x="607" y="80" text-anchor="middle" font-weight="700" font-size="11">⑥ Transform</text>
+          <text x="607" y="96" text-anchor="middle" font-size="9">Apply value_map</text>
+          <text x="607" y="108" text-anchor="middle" font-size="9">person resolve</text>
+          <text x="607" y="120" text-anchor="middle" font-size="9">format convert</text>
+          <text x="607" y="132" text-anchor="middle" font-size="9">for destination</text>
+
+          <!-- Stage 7: Serialise -->
+          <rect x="655" y="60" width="95" height="70" rx="8" fill="#0284c7"/>
+          <text x="702" y="80" text-anchor="middle" font-weight="700" font-size="11">⑦ Serialise</text>
+          <text x="702" y="96" text-anchor="middle" font-size="9">Build API</text>
+          <text x="702" y="108" text-anchor="middle" font-size="9">request body</text>
+          <text x="702" y="120" text-anchor="middle" font-size="9">for destination</text>
+          <text x="702" y="132" text-anchor="middle" font-size="9">system format</text>
+        </g>
+
+        <!-- Arrows between stages -->
+        <line x1="105" y1="95" x2="120" y2="95" stroke="#64748b" stroke-width="1.5" marker-end="url(#a3)"/>
+        <line x1="215" y1="95" x2="230" y2="95" stroke="#64748b" stroke-width="1.5" marker-end="url(#a3)"/>
+        <line x1="325" y1="95" x2="340" y2="95" stroke="#64748b" stroke-width="1.5" marker-end="url(#a3)"/>
+        <line x1="435" y1="95" x2="450" y2="95" stroke="#64748b" stroke-width="1.5" marker-end="url(#a3)"/>
+        <line x1="545" y1="95" x2="560" y2="95" stroke="#64748b" stroke-width="1.5" marker-end="url(#a3)"/>
+        <line x1="655" y1="95" x2="655" y2="95" stroke="#64748b" stroke-width="1.5" marker-end="url(#a3)"/>
+
+        <!-- Per-type handlers -->
+        <text x="380" y="162" text-anchor="middle" class="section" font-size="13">Field Type Handlers</text>
+        <text x="380" y="178" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">Each type has its own deserialise + canonicalise + transform logic</text>
+
+        <!-- Field type cards grid: 4 × 2 -->
+        <g>
+          <!-- text -->
+          <rect x="10" y="190" width="170" height="80" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="95" y="210" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">📝  text / number</text>
+          <text x="95" y="228" text-anchor="middle" fill="#cbd5e1" font-size="10">• Truncate to max_length</text>
+          <text x="95" y="242" text-anchor="middle" fill="#cbd5e1" font-size="10">• Strip control chars</text>
+          <text x="95" y="256" text-anchor="middle" fill="#cbd5e1" font-size="10">• Round float→int if needed</text>
+
+          <!-- rich_text -->
+          <rect x="195" y="190" width="170" height="80" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="280" y="210" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">📄  rich_text</text>
+          <text x="280" y="228" text-anchor="middle" fill="#cbd5e1" font-size="10">ONES→Jira: HTML → ADF</text>
+          <text x="280" y="242" text-anchor="middle" fill="#cbd5e1" font-size="10">Jira→ONES: ADF → HTML</text>
+          <text x="280" y="256" text-anchor="middle" fill="#cbd5e1" font-size="10">Inline imgs: re-upload</text>
+
+          <!-- status -->
+          <rect x="380" y="190" width="170" height="80" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="465" y="210" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">🔄  status</text>
+          <text x="465" y="228" text-anchor="middle" fill="#cbd5e1" font-size="10">Map via value_map YAML</text>
+          <text x="465" y="242" text-anchor="middle" fill="#cbd5e1" font-size="10">Jira: GET transitions first</text>
+          <text x="465" y="256" text-anchor="middle" fill="#cbd5e1" font-size="10">POST /transitions/{id}</text>
+
+          <!-- select/multiselect -->
+          <rect x="565" y="190" width="185" height="80" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="657" y="210" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">📌  select / multiselect</text>
+          <text x="657" y="228" text-anchor="middle" fill="#cbd5e1" font-size="10">Lookup via value_map</text>
+          <text x="657" y="242" text-anchor="middle" fill="#cbd5e1" font-size="10">on_missing: skip/default</text>
+          <text x="657" y="256" text-anchor="middle" fill="#cbd5e1" font-size="10">Sort array before hash</text>
+
+          <!-- user -->
+          <rect x="10" y="285" width="170" height="80" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="95" y="305" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">👤  user</text>
+          <text x="95" y="323" text-anchor="middle" fill="#cbd5e1" font-size="10">ones_uuid ↔ jira_accountId</text>
+          <text x="95" y="337" text-anchor="middle" fill="#cbd5e1" font-size="10">Match by email in DB</text>
+          <text x="95" y="351" text-anchor="middle" fill="#cbd5e1" font-size="10">Skip if not mapped</text>
+
+          <!-- date -->
+          <rect x="195" y="285" width="170" height="80" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="280" y="305" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">📅  date / datetime</text>
+          <text x="280" y="323" text-anchor="middle" fill="#cbd5e1" font-size="10">Normalise to UTC</text>
+          <text x="280" y="337" text-anchor="middle" fill="#cbd5e1" font-size="10">ONES: epoch ms</text>
+          <text x="280" y="351" text-anchor="middle" fill="#cbd5e1" font-size="10">Jira: ISO 8601 string</text>
+
+          <!-- attachment -->
+          <rect x="380" y="285" width="170" height="80" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="465" y="305" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">📎  attachment</text>
+          <text x="465" y="323" text-anchor="middle" fill="#cbd5e1" font-size="10">Download (auth'd URL)</text>
+          <text x="465" y="337" text-anchor="middle" fill="#cbd5e1" font-size="10">Re-upload to destination</text>
+          <text x="465" y="351" text-anchor="middle" fill="#cbd5e1" font-size="10">Track in attachment_links</text>
+
+          <!-- comment -->
+          <rect x="565" y="285" width="185" height="80" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="657" y="305" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">💬  comment</text>
+          <text x="657" y="323" text-anchor="middle" fill="#cbd5e1" font-size="10">Additive only (never overwrite)</text>
+          <text x="657" y="337" text-anchor="middle" fill="#cbd5e1" font-size="10">Prefix: [From ONES - X]</text>
+          <text x="657" y="351" text-anchor="middle" fill="#cbd5e1" font-size="10">Track in comment_links</text>
+        </g>
+
+        <!-- Rich text conversion detail -->
+        <text x="380" y="400" text-anchor="middle" class="section" font-size="13">HTML ↔ ADF Conversion (rich_text)</text>
+        <rect x="10" y="415" width="740" height="180" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+
+        <!-- ONES side -->
+        <text x="130" y="440" text-anchor="middle" fill="#818cf8" font-weight="700" font-size="11">ONES (HTML)</text>
+        <rect x="30" y="448" width="200" height="100" rx="6" fill="#1e293b"/>
+        <text x="130" y="468" text-anchor="middle" fill="#94a3b8" font-size="10">&lt;p&gt;Fix the &lt;strong&gt;login&lt;/strong&gt;&lt;/p&gt;</text>
+        <text x="130" y="484" text-anchor="middle" fill="#94a3b8" font-size="10">&lt;ul&gt;&lt;li&gt;Step 1&lt;/li&gt;&lt;/ul&gt;</text>
+        <text x="130" y="500" text-anchor="middle" fill="#94a3b8" font-size="10">&lt;img src="cdn.ones.com/..."&gt;</text>
+        <text x="130" y="520" text-anchor="middle" fill="#fbbf24" font-size="9">⚠ img src = authenticated</text>
+        <text x="130" y="534" text-anchor="middle" fill="#fbbf24" font-size="9">ONES CDN URL (must re-upload)</text>
+
+        <!-- Arrow ONES→Jira -->
+        <path d="M230,498 L290,498" stroke="#6366f1" stroke-width="2" fill="none" marker-end="url(#a3)"/>
+        <text x="260" y="488" text-anchor="middle" fill="#6366f1" font-size="9">HTML→ADF</text>
+        <text x="260" y="500" text-anchor="middle" fill="#6366f1" font-size="9">markdownify</text>
+        <text x="260" y="512" text-anchor="middle" fill="#6366f1" font-size="9">+ adf-builder</text>
+
+        <!-- Jira side -->
+        <text x="530" y="440" text-anchor="middle" fill="#38bdf8" font-weight="700" font-size="11">Jira (ADF)</text>
+        <rect x="290" y="448" width="460" height="100" rx="6" fill="#1e293b"/>
+        <text x="520" y="468" text-anchor="middle" fill="#94a3b8" font-size="10">{ "version": 1, "type": "doc", "content": [</text>
+        <text x="520" y="484" text-anchor="middle" fill="#94a3b8" font-size="10">  { "type": "paragraph", "content": [</text>
+        <text x="520" y="500" text-anchor="middle" fill="#94a3b8" font-size="10">    { "type": "text", "text": "Fix the " },</text>
+        <text x="520" y="516" text-anchor="middle" fill="#94a3b8" font-size="10">    { "type": "text", "marks": [{"type":"strong"}], "text": "login" }</text>
+        <text x="520" y="532" text-anchor="middle" fill="#94a3b8" font-size="10">  ] } ] }</text>
+
+        <!-- Arrow Jira→ONES -->
+        <path d="M290,540 L230,540" stroke="#0ea5e9" stroke-width="2" fill="none" marker-end="url(#a3)"/>
+        <text x="260" y="554" text-anchor="middle" fill="#0ea5e9" font-size="9">ADF→HTML</text>
+        <text x="260" y="566" text-anchor="middle" fill="#0ea5e9" font-size="9">adf-parser</text>
+        <text x="260" y="578" text-anchor="middle" fill="#0ea5e9" font-size="9">+ html template</text>
+      </svg>
+    </div>
+
+
+
+    <!-- ═══════════════════════════════════════════════ -->
+    <!-- DIAGRAM: DEV VS PROD ROUTES                     -->
+    <!-- ═══════════════════════════════════════════════ -->
+    <div id="diag-dev-prod" class="diagram bg-[var(--card)] rounded-xl border border-[var(--border)] p-4 overflow-x-auto">
+      <svg viewBox="0 0 1020 620" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="dp-arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#94a3b8"/></marker>
+          <marker id="dp-ones" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#6366f1"/></marker>
+          <marker id="dp-jira" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#0ea5e9"/></marker>
+          <marker id="dp-pub" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#f97316"/></marker>
+          <marker id="dp-db" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#8b5cf6"/></marker>
+          <marker id="dp-ok" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#10b981"/></marker>
+        </defs>
+
+        <!-- ─────────────────────────────────────────────── -->
+        <!-- LEFT PANEL: DEV VERSION ROUTE                   -->
+        <!-- ─────────────────────────────────────────────── -->
+        <rect x="15" y="10" width="480" height="600" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+        
+        <!-- Header Dev -->
+        <rect x="25" y="20" width="460" height="36" rx="8" fill="#1e293b"/>
+        <text x="255" y="42" text-anchor="middle" font-weight="700" font-size="13" fill="#38bdf8">🛠️ DEVELOPMENT ROUTE (Local Docker Compose)</text>
+
+        <!-- Dev Sandbox Systems -->
+        <rect x="35" y="68" width="440" height="74" rx="8" fill="#1e293b" stroke="#475569" stroke-dasharray="4,4"/>
+        <text x="255" y="86" text-anchor="middle" font-weight="600" font-size="11" fill="#94a3b8">Target Systems: Test Sandboxes & Pre-Prod</text>
+        
+        <rect x="50" y="94" width="195" height="38" rx="6" fill="#6366f1"/>
+        <text x="147" y="110" text-anchor="middle" font-weight="700" font-size="11">ONES Test Instance</text>
+        <text x="147" y="124" text-anchor="middle" font-size="9" fill="#e0e7ff">ones-test.devops.jlr-apps.com</text>
+
+        <rect x="260" y="94" width="195" height="38" rx="6" fill="#0ea5e9"/>
+        <text x="357" y="110" text-anchor="middle" font-weight="700" font-size="11">Jira Pre-Prod Instance</text>
+        <text x="357" y="124" text-anchor="middle" font-size="9" fill="#e0f2fe">jira-preprod.devops.jlr-apps.com</text>
+
+        <!-- Direct Ingress arrows -->
+        <path d="M147,132 L147,175" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#dp-ones)"/>
+        <path d="M357,132 L357,175" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+        <text x="255" y="156" text-anchor="middle" font-size="9" fill="#94a3b8">Direct REST Polling (every 15s / manual) + Local Webhook</text>
+
+        <!-- Localhost Docker Compose Box -->
+        <rect x="35" y="175" width="440" height="330" rx="10" fill="#020617" stroke="#3b82f6" stroke-width="1.5"/>
+        <text x="50" y="196" font-weight="700" font-size="11" fill="#60a5fa">Local Workstation (Docker Compose Network: synchub_default)</text>
+
+        <!-- synchub_frontend -->
+        <rect x="50" y="210" width="195" height="95" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+        <text x="147" y="230" text-anchor="middle" font-weight="700" font-size="11" fill="#38bdf8">synchub_frontend</text>
+        <text x="147" y="246" text-anchor="middle" font-size="10" fill="#cbd5e1">Vite Dev Server (Port 5173)</text>
+        <text x="147" y="262" text-anchor="middle" font-size="9" fill="#94a3b8">React 18 + TS + Tailwind</text>
+        <text x="147" y="278" text-anchor="middle" font-size="9" fill="#64748b">Live HMR | Volume: ./frontend:/app</text>
+        <text x="147" y="294" text-anchor="middle" font-size="9" fill="#a5f3fc">frontend_node_modules (isolated)</text>
+
+        <!-- synchub_backend -->
+        <rect x="260" y="210" width="200" height="150" rx="8" fill="#1e293b" stroke="#10b981" stroke-width="1.2"/>
+        <text x="360" y="230" text-anchor="middle" font-weight="700" font-size="11" fill="#34d399">synchub_backend</text>
+        <text x="360" y="246" text-anchor="middle" font-size="10" fill="#cbd5e1">FastAPI Monolith (Port 8000)</text>
+        <rect x="270" y="255" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="268" text-anchor="middle" font-size="9" fill="#a7f3d0">Uvicorn --reload (Python 3.12)</text>
+        <rect x="270" y="277" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="290" text-anchor="middle" font-size="9" fill="#cbd5e1">In-Process Synchronous Pipeline</text>
+        <rect x="270" y="299" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="312" text-anchor="middle" font-size="9" fill="#cbd5e1">Diff Engine + User/Value Mapper</text>
+        <rect x="270" y="321" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="334" text-anchor="middle" font-size="9" fill="#cbd5e1">In-Memory Loop Guard TTL</text>
+        <text x="360" y="352" text-anchor="middle" font-size="9" fill="#64748b">Volume: ./backend/app:/app/app</text>
+
+        <!-- Proxy arrow between UI and Backend -->
+        <line x1="245" y1="245" x2="260" y2="245" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#dp-arr)"/>
+        <text x="252" y="238" text-anchor="middle" font-size="8" fill="#38bdf8">/api</text>
+
+        <!-- synchub_postgres -->
+        <rect x="50" y="330" width="195" height="85" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1.2"/>
+        <text x="147" y="350" text-anchor="middle" font-weight="700" font-size="11" fill="#c084fc">synchub_postgres</text>
+        <text x="147" y="366" text-anchor="middle" font-size="10" fill="#cbd5e1">PostgreSQL 15 Alpine (Port 5432)</text>
+        <text x="147" y="382" text-anchor="middle" font-size="9" fill="#94a3b8">Volume: postgres_data</text>
+        <text x="147" y="398" text-anchor="middle" font-size="9" fill="#a78bfa">twin_links, sync_logs, dlq, pairs</text>
+
+        <!-- DB Connection arrow -->
+        <path d="M260,345 L245,345" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#dp-db)"/>
+
+        <!-- Dev Config / Storage -->
+        <rect x="50" y="435" width="410" height="55" rx="6" fill="#111827" stroke="#475569" stroke-width="1"/>
+        <text x="65" y="455" font-weight="600" font-size="10" fill="#94a3b8">Local Environment & Settings Control:</text>
+        <text x="65" y="474" font-size="9" fill="#cbd5e1">• /config/.env (Settings UI managed) &nbsp;|&nbsp; • mapping.yaml fallback &nbsp;|&nbsp; • Hot config reload</text>
+
+        <!-- Dev Route Summary Pills -->
+        <rect x="35" y="520" width="440" height="75" rx="8" fill="#1e293b"/>
+        <text x="50" y="540" font-weight="700" font-size="10" fill="#38bdf8">DEVELOPMENT ROUTE CHARACTERISTICS:</text>
+        <text x="50" y="558" font-size="9" fill="#94a3b8">✓ Zero cloud bill / run completely offline or on company intranet</text>
+        <text x="50" y="572" font-size="9" fill="#94a3b8">✓ Fast iteration: Frontend HMR updates in &lt;100ms; backend reloads on save</text>
+        <text x="50" y="586" font-size="9" fill="#94a3b8">✓ In-process direct synchronous execution (no Pub/Sub needed for local debug)</text>
+
+        <!-- ─────────────────────────────────────────────── -->
+        <!-- RIGHT PANEL: PROD VERSION ROUTE                  -->
+        <!-- ─────────────────────────────────────────────── -->
+        <rect x="525" y="10" width="480" height="600" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+
+        <!-- Header Prod -->
+        <rect x="535" y="20" width="460" height="36" rx="8" fill="#1e293b"/>
+        <text x="765" y="42" text-anchor="middle" font-weight="700" font-size="13" fill="#10b981">🚀 PRODUCTION ROUTE (GCP Cloud Run & Enterprise HA)</text>
+
+        <!-- Prod Enterprise Systems -->
+        <rect x="545" y="68" width="440" height="74" rx="8" fill="#1e293b" stroke="#475569" stroke-dasharray="4,4"/>
+        <text x="765" y="86" text-anchor="middle" font-weight="600" font-size="11" fill="#94a3b8">Target Systems: Enterprise Production Tenants</text>
+        
+        <rect x="560" y="94" width="195" height="38" rx="6" fill="#4338ca"/>
+        <text x="657" y="110" text-anchor="middle" font-weight="700" font-size="11">ONES Production</text>
+        <text x="657" y="124" text-anchor="middle" font-size="9" fill="#c7d2fe">ones.com (Enterprise Cloud)</text>
+
+        <rect x="770" y="94" width="195" height="38" rx="6" fill="#0369a1"/>
+        <text x="867" y="110" text-anchor="middle" font-weight="700" font-size="11">Jira Enterprise</text>
+        <text x="867" y="124" text-anchor="middle" font-size="9" fill="#bae6fd">jira.devops.company.com (DC/Cloud)</text>
+
+        <!-- Cloud Armor / Ingress -->
+        <rect x="545" y="155" width="440" height="40" rx="6" fill="#1e1b4b" stroke="#6366f1" stroke-width="1.2"/>
+        <text x="765" y="172" text-anchor="middle" font-weight="700" font-size="10" fill="#a5b4fc">HTTPS Cloud Load Balancer + Google Cloud Armor (WAF & DDoS)</text>
+        <text x="765" y="186" text-anchor="middle" font-size="9" fill="#c7d2fe">SSL/TLS Termination &nbsp;|&nbsp; HMAC SHA-256 Webhook Verification &nbsp;|&nbsp; Rate Limiting</text>
+
+        <!-- Ingress arrow -->
+        <path d="M657,132 L657,155" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#dp-ones)"/>
+        <path d="M867,132 L867,155" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+
+        <!-- GCP Cloud Run Services Box -->
+        <rect x="545" y="205" width="440" height="300" rx="10" fill="#020617" stroke="#10b981" stroke-width="1.5"/>
+        <text x="560" y="224" font-weight="700" font-size="11" fill="#34d399">GCP Managed Cloud Run (asia-south1) — Event-Driven Microservices</text>
+
+        <!-- Service 1: Gateway -->
+        <rect x="560" y="235" width="135" height="120" rx="8" fill="#1e293b" stroke="#10b981" stroke-width="1.2"/>
+        <text x="627" y="253" text-anchor="middle" font-weight="700" font-size="10" fill="#34d399">GATEWAY SERVICE</text>
+        <text x="627" y="267" text-anchor="middle" font-size="9" fill="#a7f3d0">Cloud Run (1-10 instances)</text>
+        <rect x="566" y="275" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="287" text-anchor="middle" font-size="8" fill="#cbd5e1">Fast ACK &lt;200ms</text>
+        <rect x="566" y="297" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="309" text-anchor="middle" font-size="8" fill="#cbd5e1">HMAC Signature Check</text>
+        <rect x="566" y="319" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="331" text-anchor="middle" font-size="8" fill="#cbd5e1">Publishes to Pub/Sub</text>
+        <text x="627" y="347" text-anchor="middle" font-size="8" fill="#64748b">Min: 1 (Warm) | Max: 10</text>
+
+        <!-- Gateway arrow from LB -->
+        <path d="M627,195 L627,235" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#dp-ok)"/>
+
+        <!-- Cloud Pub/Sub Broker -->
+        <rect x="710" y="250" width="110" height="90" rx="8" fill="#ea580c"/>
+        <text x="765" y="272" text-anchor="middle" font-weight="700" font-size="10" fill="#fff">Google Cloud</text>
+        <text x="765" y="286" text-anchor="middle" font-weight="700" font-size="10" fill="#fff">Pub/Sub</text>
+        <text x="765" y="304" text-anchor="middle" font-size="8" fill="#ffedd5">topic: sync-events</text>
+        <text x="765" y="318" text-anchor="middle" font-size="8" fill="#fed7aa">dlq: sync-events-dlq</text>
+        <text x="765" y="330" text-anchor="middle" font-size="7" fill="#fff">Guaranteed Delivery</text>
+
+        <!-- Gateway to Pub/Sub -->
+        <line x1="695" y1="285" x2="710" y2="285" stroke="#f97316" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#dp-pub)"/>
+
+        <!-- Service 2: Worker -->
+        <rect x="835" y="235" width="135" height="120" rx="8" fill="#1e293b" stroke="#6366f1" stroke-width="1.2"/>
+        <text x="902" y="253" text-anchor="middle" font-weight="700" font-size="10" fill="#818cf8">WORKER SERVICE</text>
+        <text x="902" y="267" text-anchor="middle" font-size="9" fill="#c7d2fe">Cloud Run (1-20 instances)</text>
+        <rect x="841" y="275" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="287" text-anchor="middle" font-size="8" fill="#cbd5e1">Push Subscription Sub</text>
+        <rect x="841" y="297" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="309" text-anchor="middle" font-size="8" fill="#cbd5e1">Hash Diff & ADF/HTML</text>
+        <rect x="841" y="319" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="331" text-anchor="middle" font-size="8" fill="#cbd5e1">Bi-directional Writes</text>
+        <text x="902" y="347" text-anchor="middle" font-size="8" fill="#64748b">Auto-scales on Queue Depth</text>
+
+        <!-- Pub/Sub to Worker -->
+        <line x1="820" y1="285" x2="835" y2="285" stroke="#f97316" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#dp-pub)"/>
+
+        <!-- Cloud Scheduler -->
+        <rect x="560" y="365" width="135" height="42" rx="6" fill="#0369a1"/>
+        <text x="627" y="382" text-anchor="middle" font-weight="600" font-size="9" fill="#fff">Cloud Scheduler (Cron)</text>
+        <text x="627" y="396" text-anchor="middle" font-size="8" fill="#bae6fd">Every 5m Reconciliation Poll</text>
+        <path d="M627,365 L627,355" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+
+        <!-- Enterprise Data & Secrets -->
+        <rect x="710" y="365" width="260" height="60" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1"/>
+        <text x="840" y="382" text-anchor="middle" font-weight="700" font-size="10" fill="#c084fc">Cloud SQL (Postgres 15 HA) & Secret Mgr</text>
+        <text x="840" y="398" text-anchor="middle" font-size="8" fill="#cbd5e1">Regional Multi-Zone HA &nbsp;|&nbsp; Auto-Failover &nbsp;|&nbsp; Private VPC Peering</text>
+        <text x="840" y="412" text-anchor="middle" font-size="8" fill="#94a3b8">Runtime Secrets: ONES/Jira tokens injected via GCP IAM</text>
+        
+        <!-- Worker to DB connection -->
+        <path d="M902,355 L902,365" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#dp-db)"/>
+
+        <!-- Cloud Run Frontend SPA -->
+        <rect x="560" y="435" width="410" height="55" rx="6" fill="#1e1b4b" stroke="#4f46e5" stroke-width="1"/>
+        <text x="765" y="455" text-anchor="middle" font-weight="700" font-size="10" fill="#a5b4fc">Admin UI: Cloud Run Frontend (Nginx 1.25 Alpine) + Cloud CDN</text>
+        <text x="765" y="472" text-anchor="middle" font-size="8" fill="#cbd5e1">Protected by Identity-Aware Proxy (IAP) / Corporate SSO &nbsp;|&nbsp; HTTPS &nbsp;|&nbsp; Static Asset Caching</text>
+
+        <!-- Prod Route Summary Pills -->
+        <rect x="545" y="520" width="440" height="75" rx="8" fill="#1e293b"/>
+        <text x="560" y="540" font-weight="700" font-size="10" fill="#10b981">PRODUCTION ROUTE CHARACTERISTICS:</text>
+        <text x="560" y="558" font-size="9" fill="#94a3b8">✓ Decoupled asynchronous queue eliminates webhook dropouts during burst loads</text>
+        <text x="560" y="572" font-size="9" fill="#94a3b8">✓ High Availability: Regional Cloud SQL failover + multi-instance Cloud Run scale</text>
+        <text x="560" y="586" font-size="9" fill="#94a3b8">✓ Enterprise security: Cloud Armor WAF, HMAC verification, IAM Secret Manager</text>
+      </svg>
+    </div>
+
+
+    <!-- ═══════════════════════════════════════════════ -->
+    <!-- DIAGRAM 4: GITLAB CI/CD                         -->
+    <!-- ═══════════════════════════════════════════════ -->
+    <div id="diag-cicd" class="diagram bg-[var(--card)] rounded-xl border border-[var(--border)] p-4 overflow-x-auto">
+      <svg viewBox="0 0 760 420" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="a4" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#64748b"/></marker>
+          <marker id="a4-ok" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#10b981"/></marker>
+          <marker id="a4-fail" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#ef4444"/></marker>
+        </defs>
+
+        <!-- Title -->
+        <text x="380" y="22" text-anchor="middle" class="section" font-size="14">GitLab CI/CD Pipeline</text>
+        <text x="380" y="40" text-anchor="middle" font-size="10" fill="var(--muted-foreground)">Triggered on: push to main (prod) or develop (staging)</text>
+
+        <!-- Branch trigger -->
+        <rect x="320" y="52" width="120" height="36" rx="6" fill="#fc6d26"/>
+        <text x="380" y="67" text-anchor="middle" font-weight="700" font-size="11">git push</text>
+        <text x="380" y="81" text-anchor="middle" font-size="10">main / develop</text>
+
+        <!-- Stage arrows (horizontal flow) -->
+        <!-- Stage 1: Lint -->
+        <rect x="30" y="130" width="130" height="80" rx="8" fill="#334155"/>
+        <text x="95" y="152" text-anchor="middle" fill="white" font-weight="700" font-size="12">STAGE 1</text>
+        <text x="95" y="170" text-anchor="middle" fill="#94a3b8" font-size="11">Lint</text>
+        <text x="95" y="186" text-anchor="middle" fill="#cbd5e1" font-size="9">ruff check app/ tests/</text>
+        <text x="95" y="200" text-anchor="middle" fill="#cbd5e1" font-size="9">ruff format --check</text>
+
+        <!-- Stage 2: Test -->
+        <rect x="185" y="130" width="130" height="80" rx="8" fill="#334155"/>
+        <text x="250" y="152" text-anchor="middle" fill="white" font-weight="700" font-size="12">STAGE 2</text>
+        <text x="250" y="170" text-anchor="middle" fill="#94a3b8" font-size="11">Test</text>
+        <text x="250" y="186" text-anchor="middle" fill="#cbd5e1" font-size="9">pytest tests/unit/</text>
+        <text x="250" y="200" text-anchor="middle" fill="#cbd5e1" font-size="9">+ postgres:15 service</text>
+
+        <!-- Stage 3: Build -->
+        <rect x="340" y="130" width="130" height="80" rx="8" fill="#334155"/>
+        <text x="405" y="152" text-anchor="middle" fill="white" font-weight="700" font-size="12">STAGE 3</text>
+        <text x="405" y="170" text-anchor="middle" fill="#94a3b8" font-size="11">Build</text>
+        <text x="405" y="186" text-anchor="middle" fill="#cbd5e1" font-size="9">docker build</text>
+        <text x="405" y="200" text-anchor="middle" fill="#cbd5e1" font-size="9">docker push :SHA + :latest</text>
+
+        <!-- Stage 4: Deploy Staging -->
+        <rect x="495" y="100" width="130" height="80" rx="8" fill="#1e3a5f"/>
+        <text x="560" y="122" text-anchor="middle" fill="white" font-weight="700" font-size="12">STAGE 4</text>
+        <text x="560" y="140" text-anchor="middle" fill="#7dd3fc" font-size="11">Deploy Staging</text>
+        <text x="560" y="156" text-anchor="middle" fill="#cbd5e1" font-size="9">gcloud run deploy</text>
+        <text x="560" y="170" text-anchor="middle" fill="#cbd5e1" font-size="9">sync-service-staging</text>
+        <text x="560" y="184" text-anchor="middle" fill="#fbbf24" font-size="9">auto on develop branch</text>
+
+        <!-- Stage 5: Deploy Prod -->
+        <rect x="495" y="210" width="130" height="80" rx="8" fill="#1a1a2e"/>
+        <text x="560" y="232" text-anchor="middle" fill="white" font-weight="700" font-size="12">STAGE 5</text>
+        <text x="560" y="250" text-anchor="middle" fill="#86efac" font-size="11">Deploy Prod</text>
+        <text x="560" y="266" text-anchor="middle" fill="#cbd5e1" font-size="9">gcloud run deploy</text>
+        <text x="560" y="280" text-anchor="middle" fill="#cbd5e1" font-size="9">sync-service</text>
+        <text x="560" y="294" text-anchor="middle" fill="#f87171" font-size="9">🔒 manual trigger only</text>
+
+        <!-- Arrows -->
+        <path d="M380,88 L95,130" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a4)"/>
+        <path d="M160,170 L185,170" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a4)"/>
+        <path d="M315,170 L340,170" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#a4)"/>
+        <path d="M470,155 L495,145" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#a4-ok)"/>
+        <path d="M625,140 L680,140 L680,250 L625,250" stroke="#64748b" stroke-width="1.5" fill="none" stroke-dasharray="4,3" marker-end="url(#a4)"/>
+
+        <!-- Fail arrows -->
+        <rect x="30" y="240" width="130" height="36" rx="6" fill="#7f1d1d"/>
+        <text x="95" y="256" text-anchor="middle" fill="#fca5a5" font-weight="700" font-size="11">❌ FAIL</text>
+        <text x="95" y="270" text-anchor="middle" fill="#fca5a5" font-size="10">Pipeline stops</text>
+        <path d="M95,210 L95,240" stroke="#ef4444" stroke-width="1.5" fill="none" marker-end="url(#a4-fail)"/>
+        <text x="103" y="229" font-size="9" fill="#ef4444">lint fails</text>
+
+        <rect x="185" y="240" width="130" height="36" rx="6" fill="#7f1d1d"/>
+        <text x="250" y="256" text-anchor="middle" fill="#fca5a5" font-weight="700" font-size="11">❌ FAIL</text>
+        <text x="250" y="270" text-anchor="middle" fill="#fca5a5" font-size="10">Pipeline stops</text>
+        <path d="M250,210 L250,240" stroke="#ef4444" stroke-width="1.5" fill="none" marker-end="url(#a4-fail)"/>
+        <text x="258" y="229" font-size="9" fill="#ef4444">test fails</text>
+
+        <!-- GCP Artifact Registry -->
+        <rect x="640" y="130" width="110" height="60" rx="8" fill="#0284c7"/>
+        <text x="695" y="155" text-anchor="middle" fill="white" font-weight="700" font-size="11">GCP Artifact</text>
+        <text x="695" y="170" text-anchor="middle" fill="white" font-size="10">Registry</text>
+        <text x="695" y="183" text-anchor="middle" fill="#bae6fd" font-size="9">Docker images</text>
+        <path d="M470,170 L640,160" stroke="#f97316" stroke-width="1.5" fill="none" stroke-dasharray="4,3" marker-end="url(#a4)"/>
+        <text x="550" y="158" font-size="9" fill="#f97316">push image</text>
+
+        <!-- Cloud Run -->
+        <rect x="640" y="220" width="110" height="60" rx="8" fill="#059669"/>
+        <text x="695" y="245" text-anchor="middle" fill="white" font-weight="700" font-size="11">Cloud Run</text>
+        <text x="695" y="261" text-anchor="middle" fill="white" font-size="10">Services</text>
+        <text x="695" y="276" text-anchor="middle" fill="#a7f3d0" font-size="9">gateway + worker</text>
+        <path d="M625,250 L640,250" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#a4-ok)"/>
+
+        <!-- Variables panel -->
+        <rect x="30" y="310" width="700" height="90" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+        <text x="380" y="332" text-anchor="middle" fill="#94a3b8" font-weight="700" font-size="11">GitLab CI/CD Variables (set in project Settings → CI/CD → Variables)</text>
+        <text x="90" y="352" text-anchor="middle" fill="#cbd5e1" font-size="10">GCP_PROJECT_ID</text>
+        <text x="90" y="366" text-anchor="middle" fill="#64748b" font-size="9">your GCP project id</text>
+        <text x="230" y="352" text-anchor="middle" fill="#cbd5e1" font-size="10">GCP_REGION</text>
+        <text x="230" y="366" text-anchor="middle" fill="#64748b" font-size="9">asia-south1</text>
+        <text x="370" y="352" text-anchor="middle" fill="#cbd5e1" font-size="10">GCP_SA_KEY</text>
+        <text x="370" y="366" text-anchor="middle" fill="#64748b" font-size="9">Service account JSON (masked)</text>
+        <text x="510" y="352" text-anchor="middle" fill="#cbd5e1" font-size="10">ARTIFACT_REPO</text>
+        <text x="510" y="366" text-anchor="middle" fill="#64748b" font-size="9">sync-service-images</text>
+        <text x="660" y="352" text-anchor="middle" fill="#cbd5e1" font-size="10">CLOUD_RUN_SA</text>
+        <text x="660" y="366" text-anchor="middle" fill="#64748b" font-size="9">cloud-run-sa@project.iam...</text>
+
+        <text x="380" y="390" text-anchor="middle" fill="#475569" font-size="9">Secrets (ONES_API_KEY, JIRA_API_TOKEN, DATABASE_URL) are stored in GCP Secret Manager and injected at runtime — NOT in GitLab</text>
+      </svg>
+    </div>
+
+
+
+    <!-- ═══════════════════════════════════════════════ -->
+    <!-- DIAGRAM: DEV VS PROD ROUTES                     -->
+    <!-- ═══════════════════════════════════════════════ -->
+    <div id="diag-dev-prod" class="diagram bg-[var(--card)] rounded-xl border border-[var(--border)] p-4 overflow-x-auto">
+      <svg viewBox="0 0 1020 620" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="dp-arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#94a3b8"/></marker>
+          <marker id="dp-ones" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#6366f1"/></marker>
+          <marker id="dp-jira" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#0ea5e9"/></marker>
+          <marker id="dp-pub" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#f97316"/></marker>
+          <marker id="dp-db" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#8b5cf6"/></marker>
+          <marker id="dp-ok" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#10b981"/></marker>
+        </defs>
+
+        <!-- ─────────────────────────────────────────────── -->
+        <!-- LEFT PANEL: DEV VERSION ROUTE                   -->
+        <!-- ─────────────────────────────────────────────── -->
+        <rect x="15" y="10" width="480" height="600" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+        
+        <!-- Header Dev -->
+        <rect x="25" y="20" width="460" height="36" rx="8" fill="#1e293b"/>
+        <text x="255" y="42" text-anchor="middle" font-weight="700" font-size="13" fill="#38bdf8">🛠️ DEVELOPMENT ROUTE (Local Docker Compose)</text>
+
+        <!-- Dev Sandbox Systems -->
+        <rect x="35" y="68" width="440" height="74" rx="8" fill="#1e293b" stroke="#475569" stroke-dasharray="4,4"/>
+        <text x="255" y="86" text-anchor="middle" font-weight="600" font-size="11" fill="#94a3b8">Target Systems: Test Sandboxes & Pre-Prod</text>
+        
+        <rect x="50" y="94" width="195" height="38" rx="6" fill="#6366f1"/>
+        <text x="147" y="110" text-anchor="middle" font-weight="700" font-size="11">ONES Test Instance</text>
+        <text x="147" y="124" text-anchor="middle" font-size="9" fill="#e0e7ff">ones-test.devops.jlr-apps.com</text>
+
+        <rect x="260" y="94" width="195" height="38" rx="6" fill="#0ea5e9"/>
+        <text x="357" y="110" text-anchor="middle" font-weight="700" font-size="11">Jira Pre-Prod Instance</text>
+        <text x="357" y="124" text-anchor="middle" font-size="9" fill="#e0f2fe">jira-preprod.devops.jlr-apps.com</text>
+
+        <!-- Direct Ingress arrows -->
+        <path d="M147,132 L147,175" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#dp-ones)"/>
+        <path d="M357,132 L357,175" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+        <text x="255" y="156" text-anchor="middle" font-size="9" fill="#94a3b8">Direct REST Polling (every 15s / manual) + Local Webhook</text>
+
+        <!-- Localhost Docker Compose Box -->
+        <rect x="35" y="175" width="440" height="330" rx="10" fill="#020617" stroke="#3b82f6" stroke-width="1.5"/>
+        <text x="50" y="196" font-weight="700" font-size="11" fill="#60a5fa">Local Workstation (Docker Compose Network: synchub_default)</text>
+
+        <!-- synchub_frontend -->
+        <rect x="50" y="210" width="195" height="95" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+        <text x="147" y="230" text-anchor="middle" font-weight="700" font-size="11" fill="#38bdf8">synchub_frontend</text>
+        <text x="147" y="246" text-anchor="middle" font-size="10" fill="#cbd5e1">Vite Dev Server (Port 5173)</text>
+        <text x="147" y="262" text-anchor="middle" font-size="9" fill="#94a3b8">React 18 + TS + Tailwind</text>
+        <text x="147" y="278" text-anchor="middle" font-size="9" fill="#64748b">Live HMR | Volume: ./frontend:/app</text>
+        <text x="147" y="294" text-anchor="middle" font-size="9" fill="#a5f3fc">frontend_node_modules (isolated)</text>
+
+        <!-- synchub_backend -->
+        <rect x="260" y="210" width="200" height="150" rx="8" fill="#1e293b" stroke="#10b981" stroke-width="1.2"/>
+        <text x="360" y="230" text-anchor="middle" font-weight="700" font-size="11" fill="#34d399">synchub_backend</text>
+        <text x="360" y="246" text-anchor="middle" font-size="10" fill="#cbd5e1">FastAPI Monolith (Port 8000)</text>
+        <rect x="270" y="255" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="268" text-anchor="middle" font-size="9" fill="#a7f3d0">Uvicorn --reload (Python 3.12)</text>
+        <rect x="270" y="277" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="290" text-anchor="middle" font-size="9" fill="#cbd5e1">In-Process Synchronous Pipeline</text>
+        <rect x="270" y="299" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="312" text-anchor="middle" font-size="9" fill="#cbd5e1">Diff Engine + User/Value Mapper</text>
+        <rect x="270" y="321" width="180" height="18" rx="4" fill="rgba(0,0,0,0.3)"/>
+        <text x="360" y="334" text-anchor="middle" font-size="9" fill="#cbd5e1">In-Memory Loop Guard TTL</text>
+        <text x="360" y="352" text-anchor="middle" font-size="9" fill="#64748b">Volume: ./backend/app:/app/app</text>
+
+        <!-- Proxy arrow between UI and Backend -->
+        <line x1="245" y1="245" x2="260" y2="245" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#dp-arr)"/>
+        <text x="252" y="238" text-anchor="middle" font-size="8" fill="#38bdf8">/api</text>
+
+        <!-- synchub_postgres -->
+        <rect x="50" y="330" width="195" height="85" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1.2"/>
+        <text x="147" y="350" text-anchor="middle" font-weight="700" font-size="11" fill="#c084fc">synchub_postgres</text>
+        <text x="147" y="366" text-anchor="middle" font-size="10" fill="#cbd5e1">PostgreSQL 15 Alpine (Port 5432)</text>
+        <text x="147" y="382" text-anchor="middle" font-size="9" fill="#94a3b8">Volume: postgres_data</text>
+        <text x="147" y="398" text-anchor="middle" font-size="9" fill="#a78bfa">twin_links, sync_logs, dlq, pairs</text>
+
+        <!-- DB Connection arrow -->
+        <path d="M260,345 L245,345" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#dp-db)"/>
+
+        <!-- Dev Config / Storage -->
+        <rect x="50" y="435" width="410" height="55" rx="6" fill="#111827" stroke="#475569" stroke-width="1"/>
+        <text x="65" y="455" font-weight="600" font-size="10" fill="#94a3b8">Local Environment & Settings Control:</text>
+        <text x="65" y="474" font-size="9" fill="#cbd5e1">• /config/.env (Settings UI managed) &nbsp;|&nbsp; • mapping.yaml fallback &nbsp;|&nbsp; • Hot config reload</text>
+
+        <!-- Dev Route Summary Pills -->
+        <rect x="35" y="520" width="440" height="75" rx="8" fill="#1e293b"/>
+        <text x="50" y="540" font-weight="700" font-size="10" fill="#38bdf8">DEVELOPMENT ROUTE CHARACTERISTICS:</text>
+        <text x="50" y="558" font-size="9" fill="#94a3b8">✓ Zero cloud bill / run completely offline or on company intranet</text>
+        <text x="50" y="572" font-size="9" fill="#94a3b8">✓ Fast iteration: Frontend HMR updates in &lt;100ms; backend reloads on save</text>
+        <text x="50" y="586" font-size="9" fill="#94a3b8">✓ In-process direct synchronous execution (no Pub/Sub needed for local debug)</text>
+
+        <!-- ─────────────────────────────────────────────── -->
+        <!-- RIGHT PANEL: PROD VERSION ROUTE                  -->
+        <!-- ─────────────────────────────────────────────── -->
+        <rect x="525" y="10" width="480" height="600" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+
+        <!-- Header Prod -->
+        <rect x="535" y="20" width="460" height="36" rx="8" fill="#1e293b"/>
+        <text x="765" y="42" text-anchor="middle" font-weight="700" font-size="13" fill="#10b981">🚀 PRODUCTION ROUTE (GCP Cloud Run & Enterprise HA)</text>
+
+        <!-- Prod Enterprise Systems -->
+        <rect x="545" y="68" width="440" height="74" rx="8" fill="#1e293b" stroke="#475569" stroke-dasharray="4,4"/>
+        <text x="765" y="86" text-anchor="middle" font-weight="600" font-size="11" fill="#94a3b8">Target Systems: Enterprise Production Tenants</text>
+        
+        <rect x="560" y="94" width="195" height="38" rx="6" fill="#4338ca"/>
+        <text x="657" y="110" text-anchor="middle" font-weight="700" font-size="11">ONES Production</text>
+        <text x="657" y="124" text-anchor="middle" font-size="9" fill="#c7d2fe">ones.com (Enterprise Cloud)</text>
+
+        <rect x="770" y="94" width="195" height="38" rx="6" fill="#0369a1"/>
+        <text x="867" y="110" text-anchor="middle" font-weight="700" font-size="11">Jira Enterprise</text>
+        <text x="867" y="124" text-anchor="middle" font-size="9" fill="#bae6fd">jira.devops.company.com (DC/Cloud)</text>
+
+        <!-- Cloud Armor / Ingress -->
+        <rect x="545" y="155" width="440" height="40" rx="6" fill="#1e1b4b" stroke="#6366f1" stroke-width="1.2"/>
+        <text x="765" y="172" text-anchor="middle" font-weight="700" font-size="10" fill="#a5b4fc">HTTPS Cloud Load Balancer + Google Cloud Armor (WAF & DDoS)</text>
+        <text x="765" y="186" text-anchor="middle" font-size="9" fill="#c7d2fe">SSL/TLS Termination &nbsp;|&nbsp; HMAC SHA-256 Webhook Verification &nbsp;|&nbsp; Rate Limiting</text>
+
+        <!-- Ingress arrow -->
+        <path d="M657,132 L657,155" stroke="#6366f1" stroke-width="1.5" fill="none" marker-end="url(#dp-ones)"/>
+        <path d="M867,132 L867,155" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+
+        <!-- GCP Cloud Run Services Box -->
+        <rect x="545" y="205" width="440" height="300" rx="10" fill="#020617" stroke="#10b981" stroke-width="1.5"/>
+        <text x="560" y="224" font-weight="700" font-size="11" fill="#34d399">GCP Managed Cloud Run (asia-south1) — Event-Driven Microservices</text>
+
+        <!-- Service 1: Gateway -->
+        <rect x="560" y="235" width="135" height="120" rx="8" fill="#1e293b" stroke="#10b981" stroke-width="1.2"/>
+        <text x="627" y="253" text-anchor="middle" font-weight="700" font-size="10" fill="#34d399">GATEWAY SERVICE</text>
+        <text x="627" y="267" text-anchor="middle" font-size="9" fill="#a7f3d0">Cloud Run (1-10 instances)</text>
+        <rect x="566" y="275" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="287" text-anchor="middle" font-size="8" fill="#cbd5e1">Fast ACK &lt;200ms</text>
+        <rect x="566" y="297" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="309" text-anchor="middle" font-size="8" fill="#cbd5e1">HMAC Signature Check</text>
+        <rect x="566" y="319" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="627" y="331" text-anchor="middle" font-size="8" fill="#cbd5e1">Publishes to Pub/Sub</text>
+        <text x="627" y="347" text-anchor="middle" font-size="8" fill="#64748b">Min: 1 (Warm) | Max: 10</text>
+
+        <!-- Gateway arrow from LB -->
+        <path d="M627,195 L627,235" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#dp-ok)"/>
+
+        <!-- Cloud Pub/Sub Broker -->
+        <rect x="710" y="250" width="110" height="90" rx="8" fill="#ea580c"/>
+        <text x="765" y="272" text-anchor="middle" font-weight="700" font-size="10" fill="#fff">Google Cloud</text>
+        <text x="765" y="286" text-anchor="middle" font-weight="700" font-size="10" fill="#fff">Pub/Sub</text>
+        <text x="765" y="304" text-anchor="middle" font-size="8" fill="#ffedd5">topic: sync-events</text>
+        <text x="765" y="318" text-anchor="middle" font-size="8" fill="#fed7aa">dlq: sync-events-dlq</text>
+        <text x="765" y="330" text-anchor="middle" font-size="7" fill="#fff">Guaranteed Delivery</text>
+
+        <!-- Gateway to Pub/Sub -->
+        <line x1="695" y1="285" x2="710" y2="285" stroke="#f97316" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#dp-pub)"/>
+
+        <!-- Service 2: Worker -->
+        <rect x="835" y="235" width="135" height="120" rx="8" fill="#1e293b" stroke="#6366f1" stroke-width="1.2"/>
+        <text x="902" y="253" text-anchor="middle" font-weight="700" font-size="10" fill="#818cf8">WORKER SERVICE</text>
+        <text x="902" y="267" text-anchor="middle" font-size="9" fill="#c7d2fe">Cloud Run (1-20 instances)</text>
+        <rect x="841" y="275" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="287" text-anchor="middle" font-size="8" fill="#cbd5e1">Push Subscription Sub</text>
+        <rect x="841" y="297" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="309" text-anchor="middle" font-size="8" fill="#cbd5e1">Hash Diff & ADF/HTML</text>
+        <rect x="841" y="319" width="123" height="18" rx="3" fill="rgba(0,0,0,0.3)"/>
+        <text x="902" y="331" text-anchor="middle" font-size="8" fill="#cbd5e1">Bi-directional Writes</text>
+        <text x="902" y="347" text-anchor="middle" font-size="8" fill="#64748b">Auto-scales on Queue Depth</text>
+
+        <!-- Pub/Sub to Worker -->
+        <line x1="820" y1="285" x2="835" y2="285" stroke="#f97316" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#dp-pub)"/>
+
+        <!-- Cloud Scheduler -->
+        <rect x="560" y="365" width="135" height="42" rx="6" fill="#0369a1"/>
+        <text x="627" y="382" text-anchor="middle" font-weight="600" font-size="9" fill="#fff">Cloud Scheduler (Cron)</text>
+        <text x="627" y="396" text-anchor="middle" font-size="8" fill="#bae6fd">Every 5m Reconciliation Poll</text>
+        <path d="M627,365 L627,355" stroke="#0ea5e9" stroke-width="1.5" fill="none" marker-end="url(#dp-jira)"/>
+
+        <!-- Enterprise Data & Secrets -->
+        <rect x="710" y="365" width="260" height="60" rx="8" fill="#1e293b" stroke="#8b5cf6" stroke-width="1"/>
+        <text x="840" y="382" text-anchor="middle" font-weight="700" font-size="10" fill="#c084fc">Cloud SQL (Postgres 15 HA) & Secret Mgr</text>
+        <text x="840" y="398" text-anchor="middle" font-size="8" fill="#cbd5e1">Regional Multi-Zone HA &nbsp;|&nbsp; Auto-Failover &nbsp;|&nbsp; Private VPC Peering</text>
+        <text x="840" y="412" text-anchor="middle" font-size="8" fill="#94a3b8">Runtime Secrets: ONES/Jira tokens injected via GCP IAM</text>
+        
+        <!-- Worker to DB connection -->
+        <path d="M902,355 L902,365" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#dp-db)"/>
+
+        <!-- Cloud Run Frontend SPA -->
+        <rect x="560" y="435" width="410" height="55" rx="6" fill="#1e1b4b" stroke="#4f46e5" stroke-width="1"/>
+        <text x="765" y="455" text-anchor="middle" font-weight="700" font-size="10" fill="#a5b4fc">Admin UI: Cloud Run Frontend (Nginx 1.25 Alpine) + Cloud CDN</text>
+        <text x="765" y="472" text-anchor="middle" font-size="8" fill="#cbd5e1">Protected by Identity-Aware Proxy (IAP) / Corporate SSO &nbsp;|&nbsp; HTTPS &nbsp;|&nbsp; Static Asset Caching</text>
+
+        <!-- Prod Route Summary Pills -->
+        <rect x="545" y="520" width="440" height="75" rx="8" fill="#1e293b"/>
+        <text x="560" y="540" font-weight="700" font-size="10" fill="#10b981">PRODUCTION ROUTE CHARACTERISTICS:</text>
+        <text x="560" y="558" font-size="9" fill="#94a3b8">✓ Decoupled asynchronous queue eliminates webhook dropouts during burst loads</text>
+        <text x="560" y="572" font-size="9" fill="#94a3b8">✓ High Availability: Regional Cloud SQL failover + multi-instance Cloud Run scale</text>
+        <text x="560" y="586" font-size="9" fill="#94a3b8">✓ Enterprise security: Cloud Armor WAF, HMAC verification, IAM Secret Manager</text>
+      </svg>
+    </div>
+
+
+    <!-- Legend -->
+    <div class="mt-4 flex flex-wrap gap-3">
+      <div class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <div class="w-3 h-3 rounded-sm bg-indigo-500"></div> ONES
+      </div>
+      <div class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <div class="w-3 h-3 rounded-sm bg-sky-500"></div> Jira
+      </div>
+      <div class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <div class="w-3 h-3 rounded-sm bg-orange-500"></div> GCP Pub/Sub
+      </div>
+      <div class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <div class="w-3 h-3 rounded-sm bg-violet-600"></div> PostgreSQL DB
+      </div>
+      <div class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <div class="w-3 h-3 rounded-sm bg-emerald-600"></div> Service / OK
+      </div>
+      <div class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <div class="w-3 h-3 rounded-sm bg-red-500"></div> Guard / Error
+      </div>
+      <div class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <div class="w-3 h-3 rounded-sm bg-amber-500"></div> Transform / Warn
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function showDiagram(name) {
+      document.querySelectorAll('.diagram').forEach(d => d.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.remove('active');
+        b.classList.add('text-[var(--foreground)]');
+      });
+      document.getElementById('diag-' + name).classList.add('active');
+      event.target.classList.add('active');
+      event.target.classList.remove('text-[var(--foreground)]');
+    }
+  </script>
+</body>
+</html>

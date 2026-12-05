@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+<head>
+<meta charset="utf-8">
+<title>Production Architecture - Naive Building Blocks</title>
+<!--[if gte mso 9]>
+<xml>
+<w:WordDocument>
+<w:View>Print</w:View>
+<w:Zoom>100</w:Zoom>
+</w:WordDocument>
+</xml>
+<![endif]-->
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #334155; line-height: 1.5; padding: 24px; }
+  h1 { color: #0f172a; font-size: 24pt; margin-bottom: 6px; }
+  h2 { color: #0284c7; font-size: 16pt; margin-top: 24px; border-bottom: 2px solid #e2e8f0; padding-bottom: 6px; }
+  h3 { color: #1e293b; font-size: 13pt; }
+  p { font-size: 11pt; margin-top: 4px; margin-bottom: 8px; }
+  .code-box { background: #f8fafc; border: 1px solid #cbd5e1; border-left: 5px solid #0284c7; padding: 12px; font-family: 'Consolas', monospace; font-size: 9.5pt; white-space: pre; overflow-x: auto; color: #0f172a; margin-bottom: 16px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; margin-bottom: 16px; }
+  th { background: #0f172a; color: #ffffff; padding: 10px; font-size: 10.5pt; text-align: left; border: 1px solid #cbd5e1; }
+  td { padding: 9px 10px; font-size: 10pt; border: 1px solid #e2e8f0; vertical-align: top; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 8.5pt; font-weight: bold; background: #e0f2fe; color: #0369a1; }
+</style>
+</head>
+<body>
+  <h1>Production Architecture: Naive Building Blocks</h1>
+  <p style="color: #0284c7; font-weight: bold; font-size: 13pt;">SyncHub: ONES ↔ Jira High-Availability Synchronisation Platform</p>
+  <p style="color: #64748b;">This document is formatted for direct copying into <strong>Lucidchart</strong> or sharing with engineering and product stakeholders.</p>
+
+  <h2>🚀 How to Copy and Paste into Lucidchart (in 5 Seconds)</h2>
+  <ol>
+    <li>In <strong>Lucidchart</strong>, open a new blank document.</li>
+    <li>In the top menu, click <strong>Insert ➔ Diagram ➔ Mermaid</strong> (or <strong>File ➔ Import Data ➔ Mermaid</strong>).</li>
+    <li>Copy the code in <strong>Section 1</strong> below and paste it into the Lucidchart dialog box.</li>
+    <li>Click <strong>Insert Diagram</strong>. Lucidchart will instantly create the complete editable architecture diagram!</li>
+  </ol>
+
+  <h2>1. Lucidchart-Ready Mermaid Code (Copy This Entire Box)</h2>
+  <div class="code-box">flowchart TD
+    %% NAIVE PROD ARCHITECTURE (ONES &lt;--&gt; JIRA SYNCHUB)
+    %% Copy this block directly into Lucidchart (Insert &gt; Diagram &gt; Mermaid)
+
+    subgraph Ext[&quot;1. EXTERNAL TARGET SYSTEMS&quot;]
+        ONES[&quot;🏢 ONES Enterprise Cloud&lt;br/&gt;(ones.com)&quot;]:::onesStyle
+        JIRA[&quot;🔷 Jira Enterprise Cloud&lt;br/&gt;(jira.company.com)&quot;]:::jiraStyle
+    end
+
+    subgraph Ingress[&quot;2. SECURITY &amp; INGRESS&quot;]
+        WAF[&quot;🛡️ Cloud Armor (WAF) + HTTPS Load Balancer&lt;br/&gt;- SSL Termination &amp; Rate Limiting&lt;br/&gt;- HMAC SHA-256 Webhook Verification&quot;]:::secStyle
+    end
+
+    subgraph FastAck[&quot;3. FAST INTAKE / GATEWAY&quot;]
+        GW[&quot;⚡ Gateway Service (Cloud Run)&lt;br/&gt;- Responds &apos;200 OK&apos; in &amp;lt;150ms&lt;br/&gt;- Fast Loop-Guard Check&lt;br/&gt;- Drops event on queue&quot;]:::gwStyle
+    end
+
+    subgraph QueueLayer[&quot;4. MESSAGE BUFFER / CONVEYOR BELT&quot;]
+        PUBSUB[&quot;📬 Cloud Pub/Sub Topic: sync-events&lt;br/&gt;- Absorbs massive traffic spikes&lt;br/&gt;- Guarantees zero dropped tickets&quot;]:::queueStyle
+        DLQ[&quot;⚠️ Dead-Letter Queue (DLQ)&lt;br/&gt;- Isolates failed syncs for retry&quot;]:::dlqStyle
+    end
+
+    subgraph WorkerLayer[&quot;5. SYNC PROCESSING ENGINE&quot;]
+        WORKER[&quot;⚙️ Worker Engine (Cloud Run Microservice)&lt;br/&gt;- Hash-based Change Detection&lt;br/&gt;- Atlassian ADF &amp;lt;--&amp;gt; HTML Translation&lt;br/&gt;- Single-Database-Picker Sanitizer&lt;br/&gt;- User ID &amp; Status Mapper&quot;]:::workerStyle
+    end
+
+    subgraph StorageLayer[&quot;6. DATA &amp; SECRETS LAYER&quot;]
+        DB[(&quot;💾 Cloud SQL PostgreSQL 15 HA&lt;br/&gt;- Primary + Standby Auto-Failover&lt;br/&gt;- Stores: twin_links, sync_logs, fields&quot;)]:::dbStyle
+        VAULT[&quot;🔐 Secret Manager &amp; GCS&lt;br/&gt;- Injects ONES &amp; Jira API Tokens&lt;br/&gt;- Stores versioned YAML field mappings&quot;]:::vaultStyle
+    end
+
+    subgraph SafetyLayer[&quot;7. RECONCILIATION &amp; ADMIN&quot;]
+        CRON[&quot;⏱️ Cloud Scheduler (Cron 5-Min)&lt;br/&gt;- Runs fallback poller check&lt;br/&gt;- Zero-drop reconciliation&quot;]:::cronStyle
+        UI[&quot;🖥️ Admin Portal (React / Cloud Run)&lt;br/&gt;- Real-time Sync Monitor &amp; Mappings&lt;br/&gt;- Secured by Corporate SSO / IAP&quot;]:::uiStyle
+    end
+
+    %% Flow Connectors
+    ONES -- &quot;Webhook (Issue Updated)&quot; --&gt; WAF
+    JIRA -- &quot;Webhook (Issue Updated)&quot; --&gt; WAF
+    WAF --&gt; GW
+    GW -- &quot;Publish Event&quot; --&gt; PUBSUB
+    PUBSUB -- &quot;Push Event&quot; --&gt; WORKER
+    PUBSUB -. &quot;On 5 Retries Failed&quot; .-&gt; DLQ
+    WORKER &lt;--&gt; DB
+    WORKER -. &quot;Fetch Secrets &amp; Config&quot; .-&gt; VAULT
+    WORKER -- &quot;Write Updated Ticket&quot; --&gt; ONES
+    WORKER -- &quot;Write Updated Ticket&quot; --&gt; JIRA
+    CRON -. &quot;Trigger Heartbeat Polling&quot; .-&gt; GW
+    UI &lt;--&gt; DB
+
+    %% Styles
+    classDef onesStyle fill:#4338CA,stroke:#818CF8,stroke-width:2px,color:#FFFFFF;
+    classDef jiraStyle fill:#0284C7,stroke:#38BDF8,stroke-width:2px,color:#FFFFFF;
+    classDef secStyle fill:#0F172A,stroke:#38BDF8,stroke-width:2px,color:#FFFFFF;
+    classDef gwStyle fill:#1E293B,stroke:#F59E0B,stroke-width:2px,color:#FFFFFF;
+    classDef queueStyle fill:#C2410C,stroke:#FB923C,stroke-width:2px,color:#FFFFFF;
+    classDef dlqStyle fill:#7F1D1D,stroke:#F87171,stroke-width:2px,color:#FFFFFF;
+    classDef workerStyle fill:#065F46,stroke:#34D399,stroke-width:2px,color:#FFFFFF;
+    classDef dbStyle fill:#5B21B6,stroke:#A78BFA,stroke-width:2px,color:#FFFFFF;
+    classDef vaultStyle fill:#1E293B,stroke:#94A3B8,stroke-width:2px,color:#FFFFFF;
+    classDef cronStyle fill:#334155,stroke:#94A3B8,stroke-width:1.5px,color:#FFFFFF;
+    classDef uiStyle fill:#1E1B4B,stroke:#818CF8,stroke-width:1.5px,color:#FFFFFF;</div>
+
+  <h2>2. Naive Architecture Diagram (Visual Text Layout)</h2>
+  <div class="code-box">+---------------------------------------------------------------------------------------------------+
+|                                      NAIVE PRODUCTION FLOW                                        |
++---------------------------------------------------------------------------------------------------+
+|                                                                                                   |
+|   [ 1. ONES Cloud ]       [ 1. Jira Enterprise ]                                                  |
+|           |                       |                                                               |
+|           +-----------+-----------+   (HTTPS Webhook: ticket created/updated)                     |
+|                       v                                                                           |
+|   [ 2. Cloud Armor WAF + Load Balancer ]      (Security Gate: verifies HMAC signature &amp; SSL)      |
+|                       |                                                                           |
+|                       v                                                                           |
+|   [ 3. Cloud Run: Gateway Service ]           (Fast Receptionist: sends 200 OK in &lt;150ms)         |
+|                       |                                                                           |
+|                       v                                                                           |
+|   [ 4. Google Cloud Pub/Sub Queue ]           (Conveyor Belt: buffers traffic, prevents crashes)  |
+|           |                   |                                                                   |
+|           | (Normal Flow)     +-----&gt; [ Dead Letter Queue (DLQ) ]  (Holds failed messages)        |
+|           v                                                                                       |
+|   [ 5. Cloud Run: Worker Engine ]             (Brain: runs diffs, ADF&lt;-&gt;HTML translation)          |
+|         /     \              \                                                                    |
+|        /       \              +-----&gt; Writes translated ticket to target (ONES or Jira)           |
+|       v         v                                                                                 |
+| [ 6. Cloud SQL ] [ 6. Secret Manager ]        (Storage &amp; Secrets: stores twin_links, tokens)      |
+|                                                                                                   |
+|   [ 7. Cloud Scheduler (Cron 5m) ] ---&gt; Checks for missed tickets (Zero-loss safety guarantee)    |
+|   [ 7. React Admin Portal ]       ---&gt; Real-time monitoring &amp; manual resync triggers              |
++---------------------------------------------------------------------------------------------------+</div>
+
+  <h2>3. The 7 Building Blocks Explained Simply</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Building Block</th>
+        <th>Real-World Analogy</th>
+        <th>Production Technology</th>
+        <th>Naive Description (What it does)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>1. External Target Systems</strong></td>
+        <td>The Two Cities</td>
+        <td>ONES Cloud & Jira Enterprise</td>
+        <td>Where users actually create and edit tickets. When someone saves an issue, the system sends an alert (webhook).</td>
+      </tr>
+      <tr>
+        <td><strong>2. Security & Ingress</strong></td>
+        <td>The Security Guard</td>
+        <td>Cloud Armor WAF + HTTPS Load Balancer</td>
+        <td>Checks the secret signature (HMAC SHA-256) on every incoming message. Blocks hackers, spammers, and malicious requests.</td>
+      </tr>
+      <tr>
+        <td><strong>3. Fast Gateway API</strong></td>
+        <td>The Front Desk Receptionist</td>
+        <td>GCP Cloud Run (Gateway Microservice)</td>
+        <td>Its only job is speed! It says 'Thank you, received!' back to Jira/ONES in under 150ms so Jira never gives up, and puts the message on the conveyor belt.</td>
+      </tr>
+      <tr>
+        <td><strong>4. Message Queue (Buffer)</strong></td>
+        <td>The Factory Conveyor Belt</td>
+        <td>Google Cloud Pub/Sub + Dead-Letter Queue (DLQ)</td>
+        <td>Prevents crashes during high-traffic bursts (e.g. 500 tickets updated at once). Failed tasks go to the DLQ for auto-retry so nothing gets lost.</td>
+      </tr>
+      <tr>
+        <td><strong>5. Core Worker Engine</strong></td>
+        <td>The Master Translator</td>
+        <td>GCP Cloud Run (Auto-scaling 1-20 instances)</td>
+        <td>Does the real work: compares old vs new fields, translates rich text (Jira ADF &lt;--&gt; ONES HTML), translates user IDs, and writes to the other system.</td>
+      </tr>
+      <tr>
+        <td><strong>6. Data & Secrets Layer</strong></td>
+        <td>The Central Vault & Memory</td>
+        <td>Cloud SQL PostgreSQL 15 HA + Secret Manager</td>
+        <td>Remembers which ONES ticket corresponds to which Jira ticket (twin_links) and stores audit logs. Secrets hold passwords safely without hardcoding.</td>
+      </tr>
+      <tr>
+        <td><strong>7. Reconciliation & Admin UI</strong></td>
+        <td>The Safety Inspector & Control Screen</td>
+        <td>Cloud Scheduler (5m Cron) + React SPA</td>
+        <td>Scheduler runs every 5 minutes as a double-check to catch any missed updates. Admin UI gives you a dashboard to monitor tickets and retry failures.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>4. Step-by-Step: The Journey of a Synced Ticket</h2>
+  <p><strong>Step 1:</strong> A developer updates an issue in Jira (e.g. changing status from 'In Progress' to 'Done').</p>
+  <p><strong>Step 2:</strong> Jira immediately sends an HTTPS Webhook event to SyncHub's secure endpoint.</p>
+  <p><strong>Step 3:</strong> Cloud Armor verifies the request signature and routes it to the Gateway.</p>
+  <p><strong>Step 4:</strong> Gateway performs an instant loop-guard check (verifying the change didn't originate from SyncHub itself), responds '200 OK' to Jira within 150ms, and pushes the event to Cloud Pub/Sub.</p>
+  <p><strong>Step 5:</strong> Cloud Pub/Sub safely delivers the message to an available Worker instance.</p>
+  <p><strong>Step 6:</strong> The Worker fetches the twin link from Cloud SQL HA, translates the Jira status ('Done') to the ONES status ('Completed'), and translates ADF description to HTML.</p>
+  <p><strong>Step 7:</strong> The Worker updates the corresponding work item in ONES via the ONES REST API.</p>
+  <p><strong>Step 8:</strong> The Worker updates the SHA-256 hash in Cloud SQL and logs the sync as 'SUCCESS'.</p>
+</body>
+</html>

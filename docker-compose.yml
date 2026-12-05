@@ -1,0 +1,95 @@
+##
+## docker-compose.yml
+## Local development stack for SyncHub (ONES ↔ Jira Sync Platform)
+##
+## Services:
+##   postgres  - PostgreSQL 15 database
+##   backend   - FastAPI sync service (hot-reload)
+##   frontend  - React admin UI (Vite hot-reload)
+##
+## Usage:
+##   docker compose up           # start all services
+##   docker compose up backend   # start only backend + postgres
+##   docker compose logs -f backend  # follow backend logs
+##
+
+version: "3.9"
+
+services:
+
+  # ── PostgreSQL ─────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: synchub_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: synchub
+      POSTGRES_USER: synchub
+      POSTGRES_PASSWORD: synchub_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synchub"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── FastAPI Backend ────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: synchub_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      # Hot reload: mount source code
+      - ./backend/app:/app/app
+      - ./config:/app/config
+    environment:
+      DATABASE_URL: postgresql+asyncpg://synchub:synchub_dev_password@postgres:5432/synchub
+      ENVIRONMENT: development
+      LOG_LEVEL: DEBUG
+      CORS_ORIGINS: http://localhost:5173
+      # Credentials are now managed dynamically via the Settings UI and stored in /config/.env
+      PUBSUB_PROJECT_ID: ${PUBSUB_PROJECT_ID:-local-dev}
+      PUBSUB_TOPIC_ID: ${PUBSUB_TOPIC_ID:-sync-events}
+      PUBSUB_SUBSCRIPTION_ID: ${PUBSUB_SUBSCRIPTION_ID:-sync-events-sub}
+      GCS_BUCKET_NAME: ${GCS_BUCKET_NAME:-}
+      MAPPING_YAML_PATH: /app/config/mapping.yaml
+      WEBHOOK_SECRET_ONES: ${WEBHOOK_SECRET_ONES:-dev-secret-ones}
+      WEBHOOK_SECRET_JIRA: ${WEBHOOK_SECRET_JIRA:-dev-secret-jira}
+    command: >
+      uvicorn app.main:app
+        --host 0.0.0.0
+        --port 8000
+        --reload
+        --log-level debug
+
+  # ── React Frontend ─────────────────────────────────────────
+  frontend:
+    image: node:20-alpine
+    container_name: synchub_frontend
+    working_dir: /app
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    environment:
+      VITE_API_BASE_URL: http://backend:8000
+    command: >
+      sh -c "npm install && npm run dev -- --host 0.0.0.0"
+
+volumes:
+  postgres_data:
+  frontend_node_modules:

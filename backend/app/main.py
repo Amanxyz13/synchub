@@ -47,6 +47,7 @@ _settings = get_settings()
 configure_logging(
     environment=_settings.ENVIRONMENT,
     log_level=_settings.LOG_LEVEL,
+    sql_echo=_settings.SQL_ECHO,
 )
 logger = get_logger(__name__)
 

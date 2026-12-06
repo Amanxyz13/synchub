@@ -6,13 +6,14 @@ User mapping CRUD + auto-match API.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connectors.jira.client import JiraClient
 from app.connectors.ones.client import ONESClient
 from app.db.database import get_db
+from app.db.models import Connection
 from app.db.repositories.user_mappings import UserMappingRepository
 
 router = APIRouter(prefix="/api/user-mappings", tags=["users"])
@@ -21,6 +22,8 @@ router = APIRouter(prefix="/api/user-mappings", tags=["users"])
 class UserMappingCreate(BaseModel):
     ones_uuid: str
     jira_account_id: str
+    ones_connection_id: int | None = None
+    jira_connection_id: int | None = None
     email: str | None = None
     display_name: str | None = None
 
@@ -36,6 +39,8 @@ def _serialize(u) -> dict:
         "id": u.id,
         "ones_uuid": u.ones_uuid,
         "jira_account_id": u.jira_account_id,
+        "ones_connection_id": getattr(u, "ones_connection_id", None),
+        "jira_connection_id": getattr(u, "jira_connection_id", None),
         "email": u.email,
         "display_name": u.display_name,
         "auto_matched": u.auto_matched,
@@ -75,13 +80,20 @@ async def delete_user(user_id: int, db: AsyncSession = Depends(get_db)) -> None:
 
 
 @router.post("/auto-match")
-async def auto_match(db: AsyncSession = Depends(get_db)) -> dict:
+async def auto_match(
+    ones_connection_id: int | None = Query(None),
+    jira_connection_id: int | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
     """
-    Auto-match ONES users to Jira users by email address.
+    Auto-match ONES users to Jira users by email address (optionally scoped to connections).
     Fetches all users from both systems and creates mappings where emails match.
     """
+    ones_conn = await db.get(Connection, ones_connection_id) if ones_connection_id else None
+    jira_conn = await db.get(Connection, jira_connection_id) if jira_connection_id else None
+
     # Fetch ONES members
-    async with ONESClient() as ones:
+    async with ONESClient(connection=ones_conn) as ones:
         ones_members = await ones.get_members()
 
     # Build ONES email → uuid map
@@ -96,11 +108,14 @@ async def auto_match(db: AsyncSession = Depends(get_db)) -> dict:
     repo = UserMappingRepository(db)
 
     # For each ONES user, try to find a matching Jira user by email
-    async with JiraClient() as jira:
+    async with JiraClient(connection=jira_conn) as jira:
         for email, ones_member in ones_by_email.items():
-            # Check if already mapped
-            existing = await repo.get_by_ones_uuid(ones_member.get("uuid", ""))
-            if existing:
+            # Check if already mapped for this connection pair
+            existing = await repo.get_by_ones_uuid(
+                ones_member.get("uuid", ""),
+                ones_connection_id=ones_connection_id,
+            )
+            if existing and (jira_connection_id is None or existing.jira_connection_id == jira_connection_id):
                 continue
 
             # Search Jira for this email
@@ -111,9 +126,14 @@ async def auto_match(db: AsyncSession = Depends(get_db)) -> dict:
             )
 
             if jira_match:
+                jira_id = jira_match.get("accountId") or jira_match.get("name") or jira_match.get("key") or ""
+                if not jira_id:
+                    continue
                 await repo.create(
                     ones_uuid=ones_member.get("uuid", ""),
-                    jira_account_id=jira_match.get("accountId", ""),
+                    jira_account_id=jira_id,
+                    ones_connection_id=ones_connection_id,
+                    jira_connection_id=jira_connection_id,
                     email=email,
                     display_name=ones_member.get("name") or jira_match.get("displayName"),
                     auto_matched=True,

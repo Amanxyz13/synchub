@@ -74,6 +74,7 @@ class JiraClient:
         }
         self._client: httpx.AsyncClient | None = None
         self._createmeta_cache: dict[str, tuple[float, dict[str, list[dict]]]] = {}
+        self._observed_options_cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
 
     @staticmethod
     def _build_auth_header(username: str | None, token: str, is_server: bool) -> str:
@@ -787,5 +788,57 @@ class JiraClient:
                             ]
         except Exception as e:
             logger.debug("jira_legacy_createmeta_failed", error=str(e))
+
+        # ── 5. Observed Values Fallback (DB Pickers / Dynamic Custom Fields) ───
+        if field_id.startswith("customfield_"):
+            obs_key = (project_key, field_id)
+            obs_cached = self._observed_options_cache.get(obs_key)
+            if obs_cached and (now - obs_cached[0]) < 600:
+                return obs_cached[1]
+
+            try:
+                search_res = await self._get(
+                    "/search",
+                    params={
+                        "jql": f"project = {project_key} ORDER BY updated DESC",
+                        "maxResults": 50,
+                        "fields": field_id,
+                    },
+                )
+                raw_vals: set[str] = set()
+                for iss in search_res.get("issues", []):
+                    val = (iss.get("fields") or {}).get(field_id)
+                    if val is None or val == "":
+                        continue
+                    items = val if isinstance(val, list) else [val]
+                    for item in items:
+                        if isinstance(item, dict):
+                            s = str(item.get("value") or item.get("name") or item.get("id") or "").strip()
+                        else:
+                            s = str(item).strip()
+                        if s and s.lower() not in ("null", "none", "undefined"):
+                            raw_vals.add(s)
+
+                sorted_vals = sorted(raw_vals, key=lambda v: (0, int(v)) if v.isdigit() else (1, v.lower()))
+                observed_opts = [
+                    {
+                        "id": v,
+                        "name": f"{v} (Used in {project_key})",
+                        "value": v,
+                        "observed": True,
+                    }
+                    for v in sorted_vals
+                ]
+                self._observed_options_cache[obs_key] = (now, observed_opts)
+                if observed_opts:
+                    logger.info(
+                        "jira_observed_field_options",
+                        project=project_key,
+                        field_id=field_id,
+                        count=len(observed_opts),
+                    )
+                    return observed_opts
+            except Exception as e:
+                logger.debug("jira_observed_field_options_failed", field_id=field_id, error=str(e))
 
         return []

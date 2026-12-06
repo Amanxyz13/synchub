@@ -31,17 +31,33 @@ class UserMappingRepository:
     # Reads
     # ------------------------------------------------------------------
 
-    async def get_by_ones_uuid(self, ones_uuid: str) -> UserMapping | None:
+    async def get_by_ones_uuid(
+        self,
+        ones_uuid: str,
+        *,
+        ones_connection_id: int | None = None,
+    ) -> UserMapping | None:
         """Return the mapping for a given ONES user UUID, or ``None``."""
         stmt = select(UserMapping).where(UserMapping.ones_uuid == ones_uuid)
+        if ones_connection_id is not None:
+            stmt = stmt.where(UserMapping.ones_connection_id == ones_connection_id)
+        stmt = stmt.order_by(UserMapping.id.desc())
         result = await self._session.execute(stmt)
-        return result.scalar_one_or_none()
+        return result.scalars().first()
 
-    async def get_by_jira_account_id(self, jira_account_id: str) -> UserMapping | None:
+    async def get_by_jira_account_id(
+        self,
+        jira_account_id: str,
+        *,
+        jira_connection_id: int | None = None,
+    ) -> UserMapping | None:
         """Return the mapping for a given Jira account ID, or ``None``."""
         stmt = select(UserMapping).where(UserMapping.jira_account_id == jira_account_id)
+        if jira_connection_id is not None:
+            stmt = stmt.where(UserMapping.jira_connection_id == jira_connection_id)
+        stmt = stmt.order_by(UserMapping.id.desc())
         result = await self._session.execute(stmt)
-        return result.scalar_one_or_none()
+        return result.scalars().first()
 
     async def get_by_email(self, email: str) -> UserMapping | None:
         """Return the mapping for a given email address (case-insensitive), or ``None``."""
@@ -92,6 +108,8 @@ class UserMappingRepository:
         display_name: str | None = None,
         auto_matched: bool = False,
         verified: bool = False,
+        ones_connection_id: int | None = None,
+        jira_connection_id: int | None = None,
     ) -> UserMapping:
         """Insert a new UserMapping record.
 
@@ -103,6 +121,8 @@ class UserMappingRepository:
         mapping = UserMapping(
             ones_uuid=ones_uuid,
             jira_account_id=jira_account_id,
+            ones_connection_id=ones_connection_id,
+            jira_connection_id=jira_connection_id,
             email=email.lower().strip() if email else None,
             display_name=display_name,
             auto_matched=auto_matched,

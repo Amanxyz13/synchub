@@ -36,16 +36,65 @@ class TwinLinkRepository:
     # Queries
     # ------------------------------------------------------------------
 
-    async def get_by_ones_id(self, ones_id: str) -> TwinLink | None:
-        """Return the TwinLink for a given ONES work-item ID, or ``None``."""
+    async def get_by_ones_id(
+        self,
+        ones_id: str,
+        *,
+        project_pair_id: int | None = None,
+    ) -> TwinLink | None:
+        """Return the TwinLink for a given ONES work-item ID (scoped to project_pair_id if given)."""
+        if project_pair_id is not None:
+            scoped_stmt = (
+                select(TwinLink)
+                .where(TwinLink.ones_id == ones_id, TwinLink.project_pair_id == project_pair_id)
+                .order_by(TwinLink.id.desc())
+            )
+            twin = (await self._session.execute(scoped_stmt)).scalars().first()
+            if twin is not None:
+                logger.debug("twin_link_lookup_ones", ones_id=ones_id, project_pair_id=project_pair_id, found=True)
+                return twin
+            # Fallback to legacy rows without project_pair_id set
+            legacy_stmt = (
+                select(TwinLink)
+                .where(TwinLink.ones_id == ones_id, TwinLink.project_pair_id.is_(None))
+                .order_by(TwinLink.id.desc())
+            )
+            twin = (await self._session.execute(legacy_stmt)).scalars().first()
+            logger.debug("twin_link_lookup_ones", ones_id=ones_id, project_pair_id=project_pair_id, found=twin is not None)
+            return twin
+
         stmt = select(TwinLink).where(TwinLink.ones_id == ones_id).order_by(TwinLink.id.desc())
         result = await self._session.execute(stmt)
         twin = result.scalars().first()
         logger.debug("twin_link_lookup_ones", ones_id=ones_id, found=twin is not None)
         return twin
 
-    async def get_by_jira_key(self, jira_key: str) -> TwinLink | None:
-        """Return the TwinLink for a given Jira issue key (e.g. ``PROJ-123``), or ``None``."""
+    async def get_by_jira_key(
+        self,
+        jira_key: str,
+        *,
+        project_pair_id: int | None = None,
+    ) -> TwinLink | None:
+        """Return the TwinLink for a given Jira issue key (scoped to project_pair_id if given)."""
+        if project_pair_id is not None:
+            scoped_stmt = (
+                select(TwinLink)
+                .where(TwinLink.jira_key == jira_key, TwinLink.project_pair_id == project_pair_id)
+                .order_by(TwinLink.id.desc())
+            )
+            twin = (await self._session.execute(scoped_stmt)).scalars().first()
+            if twin is not None:
+                logger.debug("twin_link_lookup_jira", jira_key=jira_key, project_pair_id=project_pair_id, found=True)
+                return twin
+            legacy_stmt = (
+                select(TwinLink)
+                .where(TwinLink.jira_key == jira_key, TwinLink.project_pair_id.is_(None))
+                .order_by(TwinLink.id.desc())
+            )
+            twin = (await self._session.execute(legacy_stmt)).scalars().first()
+            logger.debug("twin_link_lookup_jira", jira_key=jira_key, project_pair_id=project_pair_id, found=twin is not None)
+            return twin
+
         stmt = select(TwinLink).where(TwinLink.jira_key == jira_key).order_by(TwinLink.id.desc())
         result = await self._session.execute(stmt)
         twin = result.scalars().first()
@@ -84,32 +133,15 @@ class TwinLinkRepository:
         jira_project_key: str,
         direction: str,
         field_hash: dict[str, Any] | None = None,
+        project_pair_id: int | None = None,
+        ones_connection_id: int | None = None,
+        jira_connection_id: int | None = None,
     ) -> TwinLink:
-        """Insert a new TwinLink record.
-
-        Parameters
-        ----------
-        ones_id:
-            UUID of the ONES work item.
-        ones_type:
-            Work-item type name in ONES (e.g. ``"task"``, ``"bug"``).
-        ones_project_uuid:
-            UUID of the owning ONES project.
-        jira_key:
-            Jira issue key, e.g. ``"PROJ-42"``.
-        jira_project_key:
-            Jira project key, e.g. ``"PROJ"``.
-        direction:
-            Sync direction (``"both"``, ``"ones_to_jira"``, ``"jira_to_ones"``).
-        field_hash:
-            Optional initial field snapshot dict.
-
-        Returns
-        -------
-        TwinLink
-            The newly persisted (but not yet committed) record.
-        """
+        """Insert a new TwinLink record."""
         twin = TwinLink(
+            project_pair_id=project_pair_id,
+            ones_connection_id=ones_connection_id,
+            jira_connection_id=jira_connection_id,
             ones_id=ones_id,
             ones_type=ones_type,
             ones_project_uuid=ones_project_uuid,

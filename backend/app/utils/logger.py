@@ -70,7 +70,19 @@ def _add_log_level(
     return event_dict
 
 
-def configure_logging(environment: str = "development", log_level: str = "INFO") -> None:
+class _HealthcheckAccessFilter(logging.Filter):
+    """Drop repetitive Docker/load-balancer probe access logs (/health, /ready)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        return '"GET /health ' not in msg and '"GET /ready ' not in msg
+
+
+def configure_logging(
+    environment: str = "development",
+    log_level: str = "INFO",
+    sql_echo: bool = False,
+) -> None:
     """Bootstrap structlog and the standard-library logging handler.
 
     Call this **once** at application startup (``app/main.py``).
@@ -94,7 +106,10 @@ def configure_logging(environment: str = "development", log_level: str = "INFO")
         structlog.stdlib.add_logger_name,
         _add_log_level,
         structlog.stdlib.PositionalArgumentsFormatter(),
-        structlog.processors.TimeStamper(fmt="iso", utc=True),
+        structlog.processors.TimeStamper(
+            fmt="iso" if is_production else "%Y-%m-%d %H:%M:%S",
+            utc=True,
+        ),
         structlog.processors.StackInfoRenderer(),
     ]
 
@@ -131,11 +146,25 @@ def configure_logging(environment: str = "development", log_level: str = "INFO")
         force=True,
     )
 
-    # Suppress noisy SQLAlchemy echo by default; callers can override.
+    # Keep third-party HTTP/DB/watcher internals quiet so sync logs stay readable.
     logging.getLogger("sqlalchemy.engine").setLevel(
-        logging.DEBUG if log_level == "DEBUG" else logging.WARNING
+        logging.INFO if sql_echo else logging.WARNING
     )
-    logging.getLogger("sqlalchemy.pool").setLevel(logging.WARNING)
+    for noisy_logger in (
+        "sqlalchemy.pool",
+        "sqlalchemy.orm",
+        "sqlalchemy.dialects",
+        "httpx",
+        "httpcore",
+        "urllib3",
+        "watchfiles",
+        "asyncio",
+    ):
+        logging.getLogger(noisy_logger).setLevel(logging.WARNING)
+
+    uvicorn_access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _HealthcheckAccessFilter) for f in uvicorn_access.filters):
+        uvicorn_access.addFilter(_HealthcheckAccessFilter())
 
     # Structlog interceptor for stdlib records
     structlog.stdlib.recreate_defaults(log_level=level)

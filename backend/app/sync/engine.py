@@ -91,6 +91,38 @@ def _get_system_hashes(field_hash: Any, system: str) -> dict[str, str]:
     return dict(field_hash)
 
 
+def _build_user_map(
+    all_users: list[Any],
+    direction: str,
+    ones_conn_id: int | None = None,
+    jira_conn_id: int | None = None,
+) -> dict[str, str]:
+    """Build lookup map prioritizing connection-scoped user mappings over global defaults."""
+    user_map: dict[str, str] = {}
+    scored: list[tuple[int, Any]] = []
+    for u in all_users:
+        u_ones_c = getattr(u, "ones_connection_id", None)
+        u_jira_c = getattr(u, "jira_connection_id", None)
+        score = 0
+        if ones_conn_id is not None and u_ones_c == ones_conn_id:
+            score += 2
+        elif u_ones_c is not None and ones_conn_id is not None and u_ones_c != ones_conn_id:
+            continue
+        if jira_conn_id is not None and u_jira_c == jira_conn_id:
+            score += 2
+        elif u_jira_c is not None and jira_conn_id is not None and u_jira_c != jira_conn_id:
+            continue
+        scored.append((score, u))
+
+    scored.sort(key=lambda item: item[0])
+    for _, u in scored:
+        if direction == "ones_to_jira":
+            user_map[f"ones:{u.ones_uuid}"] = u.jira_account_id
+        else:
+            user_map[f"jira:{u.jira_account_id}"] = u.ones_uuid
+    return user_map
+
+
 # ── Field Value Extraction ────────────────────────────────────────────────────
 
 def _extract_ones_fields(issue: dict, field_mappings: list[dict]) -> dict[str, Any]:
@@ -112,6 +144,11 @@ def _extract_ones_fields(issue: dict, field_mappings: list[dict]) -> dict[str, A
         field_id = fm["field_id"]
         ones_field = fm.get("ones_field")
         ones_field_uuid = fm.get("ones_field_uuid")
+
+        # Target-only fallback/default rule (no ONES source field configured)
+        if not ones_field and not ones_field_uuid:
+            values[field_id] = None
+            continue
 
         val = None
         if ones_field_uuid and ones_field_uuid in field_map:
@@ -139,18 +176,19 @@ def _extract_ones_fields(issue: dict, field_mappings: list[dict]) -> dict[str, A
     return values
 
 
-def _extract_jira_fields(issue: dict, field_mappings: list[dict]) -> dict[str, Any]:
-    """Extract mapped field values from a Jira issue dict."""
+def _extract_jira_fields(issue: dict, field_mappings: list[dict], *, side: str = "b") -> dict[str, Any]:
+    """Extract mapped field values from a Jira issue dict for Side A ('a') or Side B ('b')."""
     values: dict[str, Any] = {}
     fields = issue.get("fields", {})
 
     for fm in field_mappings:
         field_id = fm["field_id"]
-        jira_field = fm.get("jira_field")
-        jira_field_id = fm.get("jira_field_id")
-
-        raw_key = jira_field_id or jira_field
+        if side == "a":
+            raw_key = fm.get("ones_field_uuid") or fm.get("ones_field")
+        else:
+            raw_key = fm.get("jira_field_id") or fm.get("jira_field")
         if not raw_key:
+            values[field_id] = None
             continue
 
         # Handle dot notation: "priority.name" → fields["priority"]["name"]
@@ -174,6 +212,7 @@ def _transform_value(
     direction: str,  # "ones_to_jira" or "jira_to_ones"
     field_mapping: dict,
     user_map: dict,
+    summary: str = "",
 ) -> Any:
     """
     Transform a field value from the source system's format to the destination's.
@@ -194,6 +233,8 @@ def _transform_value(
         if fallback is not None and fallback != "":
             if fallback in ("[CURRENT_TIMESTAMP]", "[NOW]"):
                 value = datetime.now(timezone.utc).isoformat()
+            elif fallback in ("[SOURCE_SUMMARY]", "[SUMMARY]"):
+                value = summary or "Synchronized item"
             else:
                 value = fallback
         else:
@@ -282,53 +323,6 @@ def _transform_value(
         else:
             res_val = v_name or value
 
-        if direction == "jira_to_ones" and res_val is not None:
-            # ONES select and status fields require ONES option UUIDs, not text labels
-            s_res = str(res_val).lower().strip()
-            if norm_type == "status":
-                status_to_uuid = {
-                    "to do": "NSnQvsJR",
-                    "in work": "48DVU1Ta",
-                    "in approval": "GWLk3d1c",
-                    "completed": "KyWvPK9m",
-                    "rejected": "GR5Ha6e8",
-                    "closed": "Kvc5zPDW",
-                    "in progress": "48DVU1Ta",
-                }
-                if s_res in status_to_uuid:
-                    return status_to_uuid[s_res]
-            elif norm_type in ("select", "option"):
-                ones_f_uuid = fm.get("ones_field_uuid")
-                if ones_f_uuid == "E3nptToP":
-                    found_on_map = {
-                        "customer car (by customer)": "WDxWLrdy",
-                        "customer car (by retailer)": "TDxg7LJX",
-                        "customer car (by plant)": "9gNrcDsQ",
-                        "management car": "MkYDBrvq",
-                        "feu vehicle": "LczGJ4t4",
-                        "adv (engineering test vehicle)": "YMZkHXFJ",
-                        "prototype vehicle": "LRFd8boz",
-                        "vehicle in loop": "3M6QtuEd",
-                        "vital test rig (hil)": "MKKXUxU8",
-                        "lab car": "AxoRmtY3",
-                        "open-loop bench": "H8xS2viK",
-                        "software in loop (sil)": "Py1TYBmQ",
-                        "model in loop (mil)": "R4zGs5ni",
-                        "design review": "AsyEBcBs",
-                        "powertrain in loop (pil)": "CR4kuQ2G",
-                    }
-                    if s_res in found_on_map:
-                        return found_on_map[s_res]
-                elif ones_f_uuid == "GT4nT9Nq":
-                    sev_map = {
-                        "5-high: issue needs escalation": "UVuHxCkT",
-                        "critical": "GPcdGKSv",
-                        "high": "UVuHxCkT",
-                        "medium": "8vyvd4DE",
-                        "low": "CYoMe85d",
-                    }
-                    if s_res in sev_map:
-                        return sev_map[s_res]
         return res_val
 
     # 4. Multiselect
@@ -336,17 +330,39 @@ def _transform_value(
         if not isinstance(value, list):
             value = [value]
         if value_map:
-            return [value_map.get(str(v), v) for v in value if v is not None]
-        return value
+            out = []
+            for v in value:
+                if v is None:
+                    continue
+                if isinstance(v, dict):
+                    vn = str(v.get("name") or v.get("value") or "")
+                    vi = str(v.get("id") or "")
+                    mapped = value_map.get(vn) or value_map.get(vi)
+                    if mapped is None and vn:
+                        mapped = next((mv for mk, mv in value_map.items() if mk.lower() == vn.lower()), None)
+                    out.append(mapped if mapped is not None else (vn or vi))
+                else:
+                    sv = str(v)
+                    mapped = value_map.get(sv) or next((mv for mk, mv in value_map.items() if mk.lower() == sv.lower()), None)
+                    out.append(mapped if mapped is not None else v)
+            return out
+        return [
+            (v.get("name") or v.get("value") or v.get("id")) if isinstance(v, dict) else v
+            for v in value
+            if v is not None
+        ]
 
     # 5. User Resolution
     elif norm_type == "user":
-        # Resolve user ID across systems
+        # Resolve user ID across systems (or fall back to Transformation Window default ID)
+        fallback_user = str(options.get("fallback_value") or "").strip()
         if direction == "ones_to_jira":
             ones_uuid = value.get("uuid") if isinstance(value, dict) else str(value)
             jira_account_id = user_map.get(f"ones:{ones_uuid}")
             if jira_account_id:
                 return {"accountId": jira_account_id}
+            if fallback_user:
+                return {"accountId": fallback_user}
             logger.warning("user_not_mapped", ones_uuid=ones_uuid)
             return None  # will be skipped per on_missing_user config
         else:
@@ -360,6 +376,8 @@ def _transform_value(
             ones_uuid = user_map.get(f"jira:{jira_user_id}")
             if ones_uuid:
                 return {"uuid": ones_uuid} if isinstance(ones_uuid, str) else ones_uuid
+            if fallback_user:
+                return {"uuid": fallback_user}
             logger.warning("user_not_mapped_reverse", jira_account_id=jira_user_id)
             return None
 
@@ -420,8 +438,13 @@ def _build_jira_update_payload(
     changed_fields: list[dict],
     field_mappings_by_id: dict[str, dict],
     user_map: dict,
+    *,
+    target_side: str = "b",
+    transform_direction: str = "ones_to_jira",
+    source_is_jira: bool = False,
+    summary: str = "",
 ) -> dict:
-    """Build the 'fields' dict for a Jira issue update."""
+    """Build the 'fields' dict for a Jira issue update (supports ONES->Jira and Jira->Jira)."""
     payload: dict[str, Any] = {}
 
     for cf in changed_fields:
@@ -433,27 +456,54 @@ def _build_jira_update_payload(
             # Status is handled separately via Transitions API — skip here
             continue
 
+        raw_val = cf["value"]
+        # Normalize Jira source rich_text (ADF dict or plain text) into HTML before ones_to_jira transform
+        if source_is_jira and (field_type or "").lower() == "rich_text" and raw_val is not None:
+            if isinstance(raw_val, dict):
+                raw_val = adf_to_html(raw_val)
+            elif isinstance(raw_val, str):
+                raw_val = f"<p>{raw_val}</p>" if not raw_val.strip().startswith("<") else raw_val
+
         transformed = _transform_value(
-            value=cf["value"],
+            value=raw_val,
             field_type=field_type,
-            direction="ones_to_jira",
+            direction=transform_direction,
             field_mapping=fm,
             user_map=user_map,
+            summary=summary,
         )
         if transformed is None:
             continue
 
-        jira_key = fm.get("jira_field_id") or fm.get("jira_field")
+        if target_side == "a":
+            jira_key = fm.get("ones_field_uuid") or fm.get("ones_field")
+        else:
+            jira_key = fm.get("jira_field_id") or fm.get("jira_field")
         if not jira_key:
             continue
 
-        # Format Jira select/option fields properly
+        # Normalize user dict when Jira->Jira outputs {"uuid": "..."} from jira_to_ones
+        if field_type == "user" and isinstance(transformed, dict) and "uuid" in transformed and "accountId" not in transformed:
+            transformed = {"accountId": transformed["uuid"]}
+
+        # Format Jira select/option fields properly (DB-picker fields require raw scalar strings, not {"id": ...})
+        is_scalar_jira = (fm.get("options") or {}).get("jira_value_format") == "scalar"
         if field_type in ("select", "option"):
-            if isinstance(transformed, dict):
+            if is_scalar_jira:
+                if isinstance(transformed, dict):
+                    s = str(transformed.get("id") or transformed.get("value") or transformed.get("name") or "").strip()
+                elif isinstance(transformed, (str, int)):
+                    s = str(transformed).strip()
+                else:
+                    s = ""
+                transformed = s if (s and s.lower() not in ("null", "none", "undefined")) else None
+            elif isinstance(transformed, dict):
                 val_id = str(transformed.get("id") or "").strip()
-                val_str = str(transformed.get("value") or "").strip()
+                val_str = str(transformed.get("value") or transformed.get("name") or "").strip()
                 if val_id.lower() in ("null", "none", "undefined", "") and val_str.lower() in ("null", "none", "undefined", ""):
                     transformed = None
+                elif val_str and not val_id:
+                    transformed = {"value": val_str}
             elif isinstance(transformed, (str, int)):
                 s = str(transformed).strip()
                 if s and s.lower() not in ("null", "none", "undefined", ""):
@@ -466,7 +516,11 @@ def _build_jira_update_payload(
             if isinstance(transformed, list):
                 res_list = []
                 for item in transformed:
-                    if isinstance(item, dict) and ("id" in item or "value" in item):
+                    if is_scalar_jira:
+                        s = str(item.get("id") or item.get("value") or item.get("name") if isinstance(item, dict) else item).strip()
+                        if s:
+                            res_list.append(s)
+                    elif isinstance(item, dict) and ("id" in item or "value" in item):
                         res_list.append(item)
                     elif isinstance(item, (str, int)):
                         s = str(item).strip()
@@ -475,7 +529,10 @@ def _build_jira_update_payload(
                 transformed = res_list
             elif isinstance(transformed, (str, int)):
                 s = str(transformed).strip()
-                transformed = [{"id": s} if s.isdigit() else {"value": s}] if s else []
+                if is_scalar_jira:
+                    transformed = [s] if s else []
+                else:
+                    transformed = [{"id": s} if s.isdigit() else {"value": s}] if s else []
 
         if transformed is None:
             continue
@@ -498,6 +555,8 @@ def _build_ones_update_payload(
     changed_fields: list[dict],
     field_mappings_by_id: dict[str, dict],
     user_map: dict,
+    *,
+    summary: str = "",
 ) -> dict:
     """Build the payload dict for a ONES issue update."""
     standard: dict[str, Any] = {}
@@ -515,18 +574,13 @@ def _build_ones_update_payload(
             direction="jira_to_ones",
             field_mapping=fm,
             user_map=user_map,
+            summary=summary,
         )
         if transformed is None:
             continue
 
         ones_field_uuid = fm.get("ones_field_uuid")
         ones_field = fm.get("ones_field")
-
-        # Sanitize 4vfBByqH (Found on Vehicle Programme) - ONES plugin select field
-        if (ones_field_uuid == "4vfBByqH" or ones_field == "Found on Vehicle Programme") and (
-            not transformed or transformed in ("default", "287") or len(str(transformed)) != 8
-        ):
-            continue
 
         if ones_field_uuid:
             custom.append({"field_uuid": ones_field_uuid, "value": transformed})
@@ -539,7 +593,7 @@ def _build_ones_update_payload(
         is_title = False
         if ones_field and str(ones_field).lower() in ("title", "summary", "name"):
             is_title = True
-        elif ones_field_uuid and str(ones_field_uuid).lower() in ("title", "summary", "name", "m1iececw"):
+        elif ones_field_uuid and str(ones_field_uuid).lower() in ("title", "summary", "name"):
             is_title = True
         elif field_id and str(field_id).lower() in ("summary", "title", "name"):
             is_title = True
@@ -561,6 +615,158 @@ def _build_ones_update_payload(
     return payload
 
 
+def _match_ones_option(raw_val: Any, options: list[dict]) -> tuple[Any, bool]:
+    """Match a choice value against live ONES option UUIDs or display names."""
+    if raw_val is None or raw_val == "":
+        return raw_val, False
+    s_raw = str(raw_val).strip()
+    s_lower = s_raw.lower()
+    for opt in options:
+        uid = str(opt.get("uuid") or opt.get("id") or "").strip()
+        if uid and uid == s_raw:
+            return uid, True
+    for opt in options:
+        uid = str(opt.get("uuid") or opt.get("id") or "").strip()
+        name = str(opt.get("name") or opt.get("value") or "").strip()
+        if uid and name and name.lower() == s_lower:
+            return uid, True
+    return raw_val, False
+
+
+async def _resolve_ones_option_uuids(
+    ones_client: ONESClient,
+    ones_project_uuid: str,
+    ones_payload: dict[str, Any],
+    field_mappings: list[dict],
+    fields_skipped: list[str] | None = None,
+    issue_type_uuid: str | None = None,
+) -> None:
+    """Resolve status/select option names in a ONES payload to live option UUIDs."""
+    fm_by_key: dict[str, dict] = {}
+    for fm in field_mappings:
+        for k in (fm.get("ones_field_uuid"), fm.get("ones_field")):
+            if k:
+                fm_by_key[str(k)] = fm
+
+    status_opts: list[dict] | None = None
+    if ones_payload.get("status"):
+        status_opts = await ones_client.get_issue_statuses()
+        if status_opts:
+            resolved, matched = _match_ones_option(ones_payload["status"], status_opts)
+            if matched:
+                ones_payload["status"] = resolved
+
+    resolved_fv: list[dict] = []
+    for entry in ones_payload.get("fieldValues") or []:
+        fid = str(entry.get("fieldID") or "")
+        fm = fm_by_key.get(fid, {})
+        ftype = (fm.get("field_type") or "").lower()
+        val = entry.get("value")
+
+        if ftype in ("status", "select", "option", "priority", "multiselect") and val is not None:
+            opts = await ones_client.get_field_options(
+                ones_project_uuid,
+                fid,
+                issue_type_uuid=issue_type_uuid,
+            )
+            if opts:
+                if ftype == "multiselect" and isinstance(val, list):
+                    matched_list = []
+                    for item in val:
+                        r_item, ok = _match_ones_option(item, opts)
+                        if ok:
+                            matched_list.append(r_item)
+                    if not matched_list:
+                        if fields_skipped is not None:
+                            fields_skipped.append(f"{fid}:unmapped_options")
+                        continue
+                    entry["value"] = matched_list
+                else:
+                    r_val, ok = _match_ones_option(val, opts)
+                    if not ok:
+                        logger.warning(
+                            "ones_option_not_found_skipping",
+                            field_id=fid,
+                            value=str(val),
+                        )
+                        if fields_skipped is not None:
+                            fields_skipped.append(f"{fid}:unmapped_option({val})")
+                        continue
+                    entry["value"] = r_val
+                    if ftype == "status":
+                        ones_payload["status"] = r_val
+        resolved_fv.append(entry)
+
+    if "fieldValues" in ones_payload:
+        ones_payload["fieldValues"] = resolved_fv
+
+    if ones_payload.get("custom_fields"):
+        resolved_cf: list[dict] = []
+        valid_by_id = {str(e.get("fieldID")): e.get("value") for e in resolved_fv if e.get("fieldID")}
+        for cf in ones_payload["custom_fields"]:
+            fuuid = str(cf.get("field_uuid") or "")
+            fm = fm_by_key.get(fuuid, {})
+            ftype = (fm.get("field_type") or "").lower()
+            if ftype in ("status", "select", "option", "priority", "multiselect") and fuuid not in valid_by_id:
+                continue
+            if fuuid in valid_by_id:
+                cf["value"] = valid_by_id[fuuid]
+            resolved_cf.append(cf)
+        ones_payload["custom_fields"] = resolved_cf
+
+
+async def _enrich_ones_option_names(
+    ones_client: ONESClient,
+    ones_project_uuid: str,
+    changed_list: list[dict],
+    field_mappings_by_id: dict[str, dict],
+    issue_type_uuid: str | None = None,
+) -> None:
+    """
+    Resolve ONES option/status UUIDs returned by /issues/{uuid} into {id, name, value}
+    dicts using live ONES option metadata so readable ValueMappings match seamlessly.
+    """
+    for cf in changed_list:
+        fm = field_mappings_by_id.get(cf["field_id"], {})
+        ftype = (fm.get("field_type") or "").lower()
+        val = cf.get("value")
+        if ftype not in ("select", "option", "status", "priority", "multiselect") or val is None:
+            continue
+
+        fid = fm.get("ones_field_uuid") or fm.get("ones_field") or cf["field_id"]
+        try:
+            opts = await ones_client.get_field_options(
+                ones_project_uuid,
+                str(fid),
+                issue_type_uuid=issue_type_uuid,
+            )
+        except Exception:
+            opts = []
+        if not opts:
+            continue
+
+        by_uuid = {
+            str(o.get("uuid") or o.get("id")): o
+            for o in opts
+            if o.get("uuid") or o.get("id")
+        }
+        if isinstance(val, list):
+            cf["value"] = [
+                {
+                    "id": str(item),
+                    "name": by_uuid[str(item)].get("name") or by_uuid[str(item)].get("value"),
+                    "value": by_uuid[str(item)].get("value") or by_uuid[str(item)].get("name"),
+                }
+                if isinstance(item, (str, int)) and str(item) in by_uuid
+                else item
+                for item in val
+            ]
+        elif isinstance(val, (str, int)) and str(val) in by_uuid:
+            opt = by_uuid[str(val)]
+            label = opt.get("name") or opt.get("value") or str(val)
+            cf["value"] = {"id": str(val), "name": label, "value": label}
+
+
 # ── Main Event Processors ─────────────────────────────────────────────────────
 
 async def process_ones_event(
@@ -569,17 +775,76 @@ async def process_ones_event(
     sync_log_id: int | None = None,
 ) -> None:
     """
-    Process a ONES issue event (created or updated).
+    Process a ONES issue event across one or more matching ProjectPairs (multi-connector fan-out).
+    """
+    config = get_mapping_config()
+    ones_id: str = event.get("ones_id", "")
+    ones_project_uuid: str = event.get("ones_project_uuid", "")
+    event_type: str = event.get("event_type", "updated")
+    explicit_pair_id = event.get("project_pair_id")
+    ones_connection_id = event.get("ones_connection_id")
 
-    Flow:
-      1. Loop guard check
-      2. Fetch full issue from ONES
-      3. Find or create twin link
-      4. Diff all mapped fields
-      5. Apply conflict resolution (ONES wins by default)
-      6. Transform and write changed fields to Jira
-      7. Handle status transition separately
-      8. Update twin_links + sync_logs
+    logger.debug(
+        "process_ones_event_start",
+        ones_id=ones_id,
+        event_type=event_type,
+        project_pair_id=explicit_pair_id,
+    )
+
+    project_repo = ProjectPairRepository(db)
+    twin_repo = TwinLinkRepository(db)
+
+    if explicit_pair_id is not None:
+        pair = await project_repo.get_by_id(int(explicit_pair_id))
+        matching_pairs = [pair] if (pair and pair.enabled) else []
+    else:
+        if not ones_project_uuid and ones_id:
+            any_twin = await twin_repo.get_by_ones_id(ones_id)
+            if any_twin:
+                ones_project_uuid = any_twin.ones_project_uuid
+        matching_pairs = (
+            await project_repo.get_all_by_ones_uuid(
+                ones_project_uuid,
+                ones_connection_id=ones_connection_id,
+            )
+            if ones_project_uuid
+            else []
+        )
+
+    if matching_pairs:
+        for db_pair in matching_pairs:
+            await _process_ones_event_for_pair(
+                event,
+                db,
+                db_pair=db_pair,
+                sync_log_id=sync_log_id if len(matching_pairs) == 1 else None,
+            )
+        return
+
+    project_config = config.get_project_by_ones_uuid(ones_project_uuid) if config else None
+    if not project_config or not project_config.enabled:
+        logger.info("process_ones_event_no_project", ones_id=ones_id, uuid=ones_project_uuid)
+        return
+
+    await _process_ones_event_for_pair(
+        event,
+        db,
+        db_pair=None,
+        project_config=project_config,
+        sync_log_id=sync_log_id,
+    )
+
+
+async def _process_ones_event_for_pair(
+    event: dict,
+    db: AsyncSession,
+    *,
+    db_pair: Any = None,
+    project_config: Any = None,
+    sync_log_id: int | None = None,
+) -> None:
+    """
+    Execute ONES -> Jira sync for a single resolved ProjectPair (or YAML ProjectConfig).
     """
     event_id = str(uuid.uuid4())
     start_ms = int(time.time() * 1000)
@@ -587,10 +852,9 @@ async def process_ones_event(
     config = get_mapping_config()
 
     ones_id: str = event.get("ones_id", "")
-    ones_project_uuid: str = event.get("ones_project_uuid", "")
+    ones_project_uuid: str = event.get("ones_project_uuid", "") or (db_pair.ones_project_uuid if db_pair else project_config.ones_project_uuid)
     event_type: str = event.get("event_type", "updated")
-
-    logger.info("process_ones_event_start", ones_id=ones_id, event_type=event_type)
+    pair_scope = db_pair.id if db_pair else None
 
     # ── Step 1: Loop Guard ──────────────────────────────────────────────────
     marker_uuid = config.loop_guard.ones_marker_field_uuid if (config and config.loop_guard) else None
@@ -598,20 +862,14 @@ async def process_ones_event(
         source="ones",
         item_id=ones_id,
         ones_marker_field_uuid=marker_uuid,
+        scope=pair_scope,
     ):
-        logger.info("process_ones_event_skipped_loop_guard", ones_id=ones_id)
+        logger.debug("process_ones_event_skipped_loop_guard", ones_id=ones_id, project_pair_id=pair_scope)
         return
 
-    # ── Step 2: Resolve Project Pair & Connections (DB first, then YAML fallback) ──
-    project_repo = ProjectPairRepository(db)
+    # ── Step 2: Resolve Twin & Connections ──────────────────────────────────
     twin_repo = TwinLinkRepository(db)
-    twin = await twin_repo.get_by_ones_id(ones_id)
-    if not ones_project_uuid and twin:
-        ones_project_uuid = twin.ones_project_uuid
-
-    db_pair = None
-    if ones_project_uuid:
-        db_pair = await project_repo.get_by_ones_uuid(ones_project_uuid)
+    twin = await twin_repo.get_by_ones_id(ones_id, project_pair_id=pair_scope)
 
     if db_pair and db_pair.enabled:
         jira_project_key = db_pair.jira_project_key
@@ -620,10 +878,6 @@ async def process_ones_event(
         sync_creation = db_pair.sync_ticket_creation
         field_mappings = _format_db_field_mappings(db_pair.field_mappings)
     else:
-        project_config = config.get_project_by_ones_uuid(ones_project_uuid) if config else None
-        if not project_config or not project_config.enabled:
-            logger.info("process_ones_event_no_project", ones_id=ones_id, uuid=ones_project_uuid)
-            return
         jira_project_key = project_config.jira_project_key
         ones_conn = None
         jira_conn = None
@@ -672,58 +926,84 @@ async def process_ones_event(
             if isinstance(issue, dict):
                 summary = issue.get("title") or issue.get("summary") or issue.get("name") or summary
 
-        # ── Step 4: Extract + Diff Fields ──────────────────────────────────────
-        field_values = _extract_ones_fields(issue, field_mappings)
-        stored_hashes = _get_system_hashes(twin.field_hash, "ones") if twin else {}
-        diff_result = diff_fields(field_values, stored_hashes, field_types_by_id)
+            # ── Step 4: Extract + Diff Fields ──────────────────────────────────
+            field_values = _extract_ones_fields(issue, field_mappings)
+            stored_hashes = _get_system_hashes(twin.field_hash, "ones") if twin else {}
+            diff_result = diff_fields(field_values, stored_hashes, field_types_by_id)
 
-        if not diff_result.has_changes and twin:
-            logger.info("process_ones_event_no_changes", ones_id=ones_id)
-            await log_repo.update(
-                log_entry.id,
-                status="skipped",
-                summary=summary,
-                fields_skipped=["no_changes"],
-                duration_ms=int(time.time() * 1000) - start_ms,
+            if not diff_result.has_changes and twin:
+                logger.debug("process_ones_event_no_changes", ones_id=ones_id)
+                await log_repo.update(
+                    log_entry.id,
+                    status="skipped",
+                    summary=summary,
+                    fields_skipped=["no_changes"],
+                    duration_ms=int(time.time() * 1000) - start_ms,
+                )
+                return
+
+            # ── Step 5: User Mapping ────────────────────────────────────────────
+            user_repo = UserMappingRepository(db)
+            all_users = await user_repo.get_all()
+            user_map = _build_user_map(
+                all_users,
+                direction="ones_to_jira",
+                ones_conn_id=db_pair.ones_connection_id if db_pair else None,
+                jira_conn_id=db_pair.jira_connection_id if db_pair else None,
             )
-            return
 
-        # ── Step 5: User Mapping ────────────────────────────────────────────────
-        user_repo = UserMappingRepository(db)
-        all_users = await user_repo.get_all()
-        user_map = {
-            f"ones:{u.ones_uuid}": u.jira_account_id
-            for u in all_users
-        }
+            # ── Step 6: Build Jira Payload ──────────────────────────────────────
+            changed_list = []
+            for fd in diff_result.changed_fields:
+                fm = field_mappings_by_id.get(fd.field_id, {})
+                direction = fm.get("direction", "both")
 
-        # ── Step 6: Build Jira Payload ──────────────────────────────────────────
-        changed_list = []
-        for fd in diff_result.changed_fields:
-            fm = field_mappings_by_id.get(fd.field_id, {})
-            direction = fm.get("direction", "both")
+                # Target-only fallback rules only apply when creating new tickets
+                has_ones_source = bool(fm.get("ones_field") or fm.get("ones_field_uuid"))
+                if twin and not has_ones_source:
+                    continue
 
-            # Skip field if strictly configured as jira_to_ones
-            if direction == "jira_to_ones":
-                fields_skipped.append(f"{fd.field_id}:direction_jira_to_ones")
-                continue
+                # Skip field if strictly configured as jira_to_ones
+                if direction == "jira_to_ones":
+                    fields_skipped.append(f"{fd.field_id}:direction_jira_to_ones")
+                    continue
 
-            # Respect explicit jira_wins override if present
-            per_field_resolution = fm.get("conflict_resolution", "last_write_wins")
-            if twin and per_field_resolution == "jira_wins":
-                fields_ignored.append(fd.field_id)
-                continue
+                # Respect explicit jira_wins override if present
+                per_field_resolution = fm.get("conflict_resolution", "last_write_wins")
+                if twin and per_field_resolution == "jira_wins":
+                    fields_ignored.append(fd.field_id)
+                    continue
 
-            changed_list.append({"field_id": fd.field_id, "value": fd.new_value})
+                changed_list.append({"field_id": fd.field_id, "value": fd.new_value})
 
-        jira_fields_payload = _build_jira_update_payload(changed_list, field_mappings_by_id, user_map)
+            # Translate ONES option/status UUIDs (e.g. UVuHxCkT) into {id, name} dicts for value_map matching
+            ones_issue_type = (
+                (db_pair.ones_issue_type if (db_pair and db_pair.ones_issue_type) else None)
+                or (issue.get("type") if isinstance(issue, dict) else None)
+            )
+            await _enrich_ones_option_names(
+                ones,
+                ones_project_uuid,
+                changed_list,
+                field_mappings_by_id,
+                issue_type_uuid=ones_issue_type,
+            )
+
+        jira_fields_payload = _build_jira_update_payload(
+            changed_list,
+            field_mappings_by_id,
+            user_map,
+            summary=summary,
+        )
 
         # Find status change (needs Transitions API)
         status_fm = next((fm for fm in field_mappings if fm.get("field_type") == "status"), None)
         new_status = None
-        if status_fm:
+        if status_fm and status_fm.get("direction", "both") != "jira_to_ones":
+            enriched_status = next((c["value"] for c in changed_list if c["field_id"] == status_fm["field_id"]), None)
             status_diff = next((fd for fd in diff_result.changed_fields if fd.field_id == status_fm["field_id"]), None)
-            if status_diff:
-                raw_status = status_diff.new_value
+            if enriched_status is not None or status_diff:
+                raw_status = enriched_status if enriched_status is not None else status_diff.new_value
                 status_name = None
                 status_id = None
                 if isinstance(raw_status, dict):
@@ -784,32 +1064,19 @@ async def process_ones_event(
                     ones_type = issue.get("type", "task")
                     jira_issue_type = issue_type_map.get(ones_type, "Story")
 
+                marker_label = (
+                    config.loop_guard.jira_marker_label
+                    if (config and config.loop_guard and config.loop_guard.jira_marker_label)
+                    else "synced-from-ones"
+                )
                 create_payload = {
                     "fields": {
                         "project": {"key": jira_project_key},
                         "issuetype": {"name": jira_issue_type},
-                        "labels": ["synced-from-ones"],
+                        "labels": [marker_label],
                         **jira_fields_payload,
                     }
                 }
-                if jira_project_key == "SIMS":
-                    f = create_payload["fields"]
-                    if not f.get("customfield_18000") or not str(f.get("customfield_18000")).isdigit():
-                        f["customfield_18000"] = "1"
-                    if not f.get("customfield_14550") or not str(f.get("customfield_14550")).isdigit():
-                        f["customfield_14550"] = "287"
-                    if f.get("customfield_14536") is None:
-                        f["customfield_14536"] = 1
-                    if f.get("customfield_14537") is None:
-                        f["customfield_14537"] = 1
-                    if not f.get("customfield_14543"):
-                        f["customfield_14543"] = {"id": "18781"}
-                    if not f.get("customfield_10500"):
-                        f["customfield_10500"] = {"id": "18806"}
-                    if not f.get("customfield_11355"):
-                        f["customfield_11355"] = summary or "Issue synchronized from ONES"
-                    if not f.get("customfield_10504"):
-                        f["customfield_10504"] = "Steps to reproduce: see ONES item"
 
                 created = await jira.create_issue(create_payload)
                 jira_key = created["key"]
@@ -843,9 +1110,17 @@ async def process_ones_event(
                         "ones": ones_hashes,
                         "jira": jira_hashes,
                     },
+                    project_pair_id=db_pair.id if db_pair else None,
+                    ones_connection_id=db_pair.ones_connection_id if db_pair else None,
+                    jira_connection_id=db_pair.jira_connection_id if db_pair else None,
                 )
                 fields_synced = list(jira_fields_payload.keys())
-                logger.info("jira_issue_created", key=jira_key, ones_id=ones_id)
+                logger.info(
+                    "jira_issue_created",
+                    message=f"Created Jira ticket {jira_key} from ONES {ones_id}",
+                    key=jira_key,
+                    ones_id=ones_id,
+                )
 
                 if new_status:
                     transition_options = status_fm.get("jira_transition_options", {}) if status_fm else {}
@@ -858,11 +1133,6 @@ async def process_ones_event(
                 # UPDATE existing Jira issue
                 jira_key = twin.jira_key
                 if jira_fields_payload:
-                    if jira_project_key == "SIMS":
-                        if "customfield_18000" in jira_fields_payload and not str(jira_fields_payload["customfield_18000"]).isdigit():
-                            jira_fields_payload["customfield_18000"] = "1"
-                        if "customfield_14550" in jira_fields_payload and not str(jira_fields_payload["customfield_14550"]).isdigit():
-                            jira_fields_payload["customfield_14550"] = "287"
                     await jira.update_issue(jira_key, jira_fields_payload)
                     fields_synced = list(jira_fields_payload.keys())
 
@@ -903,11 +1173,17 @@ async def process_ones_event(
                     "jira": updated_jira,
                 }
                 await twin_repo.update_field_hash(twin, new_field_hash)
-                logger.info("jira_issue_updated", key=jira_key, ones_id=ones_id, fields=fields_synced)
+                logger.info(
+                    "jira_issue_updated",
+                    message=f"Updated Jira {jira_key} from ONES {ones_id} ({len(fields_synced)} field(s))",
+                    key=jira_key,
+                    ones_id=ones_id,
+                    fields=fields_synced,
+                )
 
             # Mark written to prevent bounce-back across polling and webhooks
-            mark_written("jira", twin.jira_key, ttl_seconds=180)
-            mark_written("ones", twin.ones_id, ttl_seconds=180)
+            mark_written("jira", twin.jira_key, ttl_seconds=180, scope=pair_scope)
+            mark_written("ones", twin.ones_id, ttl_seconds=180, scope=pair_scope)
 
     except Exception as exc:
         error_message = str(exc)
@@ -935,28 +1211,91 @@ async def process_jira_event(
     sync_log_id: int | None = None,
 ) -> None:
     """
-    Process a Jira issue event (created or updated).
-
-    Flow:
-      1. Loop guard check (label-based + debounce)
-      2. Fetch full issue from Jira
-      3. Find or create twin link
-      4. Apply conflict resolution: ONES wins
-         → If ONES already has a value for a field, Jira's change is ignored
-      5. Transform and write changed fields to ONES
-      6. Update twin_links + sync_logs
+    Process a Jira issue event across one or more matching ProjectPairs (multi-connector fan-out).
     """
+    config = get_mapping_config()
+    jira_key: str = event.get("jira_key", "")
+    jira_project_key: str = event.get("jira_project_key", "")
+    event_type: str = event.get("event_type", "updated")
+    explicit_pair_id = event.get("project_pair_id")
+    jira_connection_id = event.get("jira_connection_id")
+
+    logger.debug(
+        "process_jira_event_start",
+        jira_key=jira_key,
+        event_type=event_type,
+        project_pair_id=explicit_pair_id,
+    )
+
+    project_repo = ProjectPairRepository(db)
+    twin_repo = TwinLinkRepository(db)
+
+    if explicit_pair_id is not None:
+        pair = await project_repo.get_by_id(int(explicit_pair_id))
+        matching_pairs = [pair] if (pair and pair.enabled) else []
+    else:
+        if not jira_project_key and jira_key:
+            any_twin = await twin_repo.get_by_jira_key(jira_key)
+            if any_twin:
+                jira_project_key = any_twin.jira_project_key
+        matching_pairs = (
+            await project_repo.get_all_by_jira_key(
+                jira_project_key,
+                jira_connection_id=jira_connection_id,
+            )
+            if jira_project_key
+            else []
+        )
+
+    if matching_pairs:
+        for db_pair in matching_pairs:
+            await _process_jira_event_for_pair(
+                event,
+                db,
+                db_pair=db_pair,
+                sync_log_id=sync_log_id if len(matching_pairs) == 1 else None,
+            )
+        return
+
+    project_config = config.get_project_by_jira_key(jira_project_key) if config else None
+    if not project_config or not project_config.enabled:
+        logger.info("process_jira_event_no_project", jira_key=jira_key)
+        return
+
+    await _process_jira_event_for_pair(
+        event,
+        db,
+        db_pair=None,
+        project_config=project_config,
+        sync_log_id=sync_log_id,
+    )
+
+
+async def _process_jira_event_for_pair(
+    event: dict,
+    db: AsyncSession,
+    *,
+    db_pair: Any = None,
+    project_config: Any = None,
+    sync_log_id: int | None = None,
+) -> None:
+    """
+    Execute Jira -> ONES (or Jira <-> Jira) sync for a single resolved ProjectPair.
+    """
+    if db_pair and (getattr(db_pair, "source_platform", "ones") or "ones").lower() == "jira" and (getattr(db_pair, "target_platform", "jira") or "jira").lower() == "jira":
+        await _process_jira_to_jira_for_pair(event, db, db_pair=db_pair, sync_log_id=sync_log_id)
+        return
+
     event_id = str(uuid.uuid4())
     start_ms = int(time.time() * 1000)
     config = get_mapping_config()
     settings = get_settings()
 
     jira_key: str = event.get("jira_key", "")
-    jira_project_key: str = event.get("jira_project_key", "")
+    jira_project_key: str = event.get("jira_project_key", "") or (db_pair.jira_project_key if db_pair else project_config.jira_project_key)
     event_type: str = event.get("event_type", "updated")
     raw_issue: dict = event.get("raw_issue", {})
-
-    logger.info("process_jira_event_start", jira_key=jira_key, event_type=event_type)
+    pair_scope = db_pair.id if db_pair else None
 
     # ── Step 1: Loop Guard ──────────────────────────────────────────────────
     jira_label = config.loop_guard.jira_marker_label if (config and config.loop_guard) else "synced-from-ones"
@@ -965,20 +1304,14 @@ async def process_jira_event(
         item_id=jira_key,
         raw_issue=raw_issue,
         jira_marker_label=jira_label,
+        scope=pair_scope,
     ):
-        logger.info("process_jira_event_skipped_loop_guard", jira_key=jira_key)
+        logger.debug("process_jira_event_skipped_loop_guard", jira_key=jira_key, project_pair_id=pair_scope)
         return
 
-    # ── Step 2: Resolve Project Pair & Connections (DB first, then YAML fallback) ──
-    project_repo = ProjectPairRepository(db)
+    # ── Step 2: Resolve Twin & Connections ──────────────────────────────────
     twin_repo = TwinLinkRepository(db)
-    twin = await twin_repo.get_by_jira_key(jira_key)
-    if not jira_project_key and twin:
-        jira_project_key = twin.jira_project_key
-
-    db_pair = None
-    if jira_project_key:
-        db_pair = await project_repo.get_by_jira_key(jira_project_key)
+    twin = await twin_repo.get_by_jira_key(jira_key, project_pair_id=pair_scope)
 
     if db_pair and db_pair.enabled:
         ones_project_uuid = db_pair.ones_project_uuid
@@ -987,10 +1320,6 @@ async def process_jira_event(
         sync_creation = db_pair.sync_ticket_creation
         field_mappings = _format_db_field_mappings(db_pair.field_mappings)
     else:
-        project_config = config.get_project_by_jira_key(jira_project_key) if config else None
-        if not project_config or not project_config.enabled:
-            logger.info("process_jira_event_no_project", jira_key=jira_key)
-            return
         ones_project_uuid = project_config.ones_project_uuid
         ones_conn = None
         jira_conn = None
@@ -1045,7 +1374,7 @@ async def process_jira_event(
         diff_result = diff_fields(field_values, stored_hashes, field_types_by_id)
 
         if not diff_result.has_changes and twin:
-            logger.info("process_jira_event_no_changes", jira_key=jira_key)
+            logger.debug("process_jira_event_no_changes", jira_key=jira_key)
             await log_repo.update(
                 log_entry.id,
                 status="skipped",
@@ -1075,6 +1404,11 @@ async def process_jira_event(
         for fd in diff_result.changed_fields:
             fm = field_mappings_by_id.get(fd.field_id, {})
             direction = fm.get("direction", "both")
+
+            # Target-only fallback rules only apply when creating new tickets
+            has_jira_source = bool(fm.get("jira_field") or fm.get("jira_field_id"))
+            if twin and not has_jira_source:
+                continue
 
             # 1. Directional check: if field is strictly ones_to_jira, skip writing to ONES
             if direction == "ones_to_jira":
@@ -1108,15 +1442,41 @@ async def process_jira_event(
         # ── Step 6: User Mapping ────────────────────────────────────────────────
         user_repo = UserMappingRepository(db)
         all_users = await user_repo.get_all()
-        user_map = {
-            f"jira:{u.jira_account_id}": u.ones_uuid
-            for u in all_users
-        }
+        user_map = _build_user_map(
+            all_users,
+            direction="jira_to_ones",
+            ones_conn_id=db_pair.ones_connection_id if db_pair else None,
+            jira_conn_id=db_pair.jira_connection_id if db_pair else None,
+        )
 
         # ── Step 7: Write to ONES ───────────────────────────────────────────────
-        ones_payload = _build_ones_update_payload(changed_to_sync, field_mappings_by_id, user_map)
+        ones_payload = _build_ones_update_payload(
+            changed_to_sync,
+            field_mappings_by_id,
+            user_map,
+            summary=summary,
+        )
 
+        target_ones_type = db_pair.ones_issue_type if (db_pair and db_pair.ones_issue_type) else None
         async with ONESClient(connection=ones_conn) as ones:
+            # Resolve option/status labels to live ONES option UUIDs from the connected instance
+            await _resolve_ones_option_uuids(
+                ones,
+                ones_project_uuid,
+                ones_payload,
+                field_mappings,
+                fields_skipped=fields_skipped,
+                issue_type_uuid=target_ones_type,
+            )
+
+            # Normalize assignee dict -> UUID string if mapped or fallback-configured
+            if isinstance(ones_payload.get("assignee"), dict):
+                ones_payload["assignee"] = (
+                    ones_payload["assignee"].get("uuid")
+                    or ones_payload["assignee"].get("id")
+                    or ""
+                )
+
             if not twin:
                 # CREATE new ONES issue
                 if not sync_creation:
@@ -1149,73 +1509,11 @@ async def process_jira_event(
                     or (issue.get("fields", {}) if isinstance(issue, dict) else {}).get("summary")
                     or f"Issue {jira_key}"
                 )
-                final_title = str(raw_summary).strip()
-                if not final_title:
-                    final_title = f"Issue {jira_key}"
+                final_title = str(raw_summary).strip() or f"Issue {jira_key}"
                 ones_payload["title"] = final_title
 
-                # Default assignee & watchers for mandatory ONES validation
-                if not ones_payload.get("assignee"):
-                    ones_payload["assignee"] = "YPyQn2pn"
-                elif isinstance(ones_payload["assignee"], dict):
-                    ones_payload["assignee"] = ones_payload["assignee"].get("uuid") or ones_payload["assignee"].get("id") or "YPyQn2pn"
-
-                if not ones_payload.get("watchers"):
+                if ones_payload.get("assignee") and not ones_payload.get("watchers"):
                     ones_payload["watchers"] = [ones_payload["assignee"]]
-
-                fv = ones_payload.setdefault("fieldValues", [])
-
-                # Ensure summary custom field M1ieCeCW is present and populated
-                sum_f = next((f for f in fv if f.get("fieldID") == "M1ieCeCW"), None)
-                if sum_f:
-                    if not sum_f.get("value"):
-                        sum_f["value"] = final_title
-                else:
-                    fv.append({"fieldID": "M1ieCeCW", "value": final_title})
-
-                if not any(f.get("fieldID") == "4QUmnPJ1" for f in fv):
-                    fv.append({"fieldID": "4QUmnPJ1", "value": ones_payload["assignee"]})
-
-                # Ensure required field GT4nT9Nq if not present (from adapter.py)
-                has_gt = any(f.get("fieldID") == "GT4nT9Nq" for f in fv)
-                if not has_gt:
-                    fv.append({
-                        "fieldID": "GT4nT9Nq",
-                        "value": "GPcdGKSv"
-                    })
-
-                # Ensure required field 7c1b93mo (Steps to reproduce) is not empty
-                step_f = next((f for f in fv if f.get("fieldID") == "7c1b93mo"), None)
-                if step_f and not step_f.get("value"):
-                    step_f["value"] = final_title
-                elif not step_f:
-                    fv.append({"fieldID": "7c1b93mo", "value": final_title})
-
-                # Ensure required field ABcSB4V4 (Actual behaviour) is not empty
-                act_f = next((f for f in fv if f.get("fieldID") == "ABcSB4V4"), None)
-                if act_f and not act_f.get("value"):
-                    act_f["value"] = final_title
-                elif not act_f:
-                    fv.append({"fieldID": "ABcSB4V4", "value": final_title})
-
-                # Ensure required field E3nptToP (Found On) is present and valid
-                found_on_f = next((f for f in fv if f.get("fieldID") == "E3nptToP"), None)
-                if not found_on_f or not found_on_f.get("value"):
-                    if found_on_f:
-                        found_on_f["value"] = "WDxWLrdy"
-                    else:
-                        fv.append({"fieldID": "E3nptToP", "value": "WDxWLrdy"})
-
-                # Sanitize fieldValues and custom_fields to remove invalid 4vfBByqH
-                ones_payload["fieldValues"] = [
-                    f for f in fv
-                    if not (f.get("fieldID") == "4vfBByqH" and (not f.get("value") or f.get("value") in ("default", "287") or len(str(f.get("value"))) != 8))
-                ]
-                if ones_payload.get("custom_fields"):
-                    ones_payload["custom_fields"] = [
-                        f for f in ones_payload["custom_fields"]
-                        if not (f.get("field_uuid") == "4vfBByqH" and (not f.get("value") or f.get("value") in ("default", "287") or len(str(f.get("value"))) != 8))
-                    ]
 
                 created = await ones.create_issue(ones_project_uuid, ones_payload)
                 ones_id = ""
@@ -1258,24 +1556,20 @@ async def process_jira_event(
                         "ones": ones_hashes,
                         "jira": jira_hashes,
                     },
+                    project_pair_id=db_pair.id if db_pair else None,
+                    ones_connection_id=db_pair.ones_connection_id if db_pair else None,
+                    jira_connection_id=db_pair.jira_connection_id if db_pair else None,
                 )
                 fields_synced = [f.get("fieldID", "") for f in ones_payload.get("fieldValues", [])]
-                logger.info("ones_issue_created", ones_id=ones_id, jira_key=jira_key)
+                logger.info(
+                    "ones_issue_created",
+                    message=f"Created ONES issue {ones_id} from Jira {jira_key}",
+                    ones_id=ones_id,
+                    jira_key=jira_key,
+                )
 
             else:
                 ones_id = twin.ones_id
-                # Sanitize fieldValues and custom_fields to remove invalid 4vfBByqH on update
-                if ones_payload.get("fieldValues"):
-                    ones_payload["fieldValues"] = [
-                        f for f in ones_payload["fieldValues"]
-                        if not (f.get("fieldID") == "4vfBByqH" and (not f.get("value") or f.get("value") in ("default", "287") or len(str(f.get("value"))) != 8))
-                    ]
-                if ones_payload.get("custom_fields"):
-                    ones_payload["custom_fields"] = [
-                        f for f in ones_payload["custom_fields"]
-                        if not (f.get("field_uuid") == "4vfBByqH" and (not f.get("value") or f.get("value") in ("default", "287") or len(str(f.get("value"))) != 8))
-                    ]
-
                 if ones_payload.get("fieldValues") or ones_payload.get("title"):
                     await ones.update_issue(ones_project_uuid, ones_id, ones_payload)
                     fields_synced = [f.get("fieldID", "") for f in ones_payload.get("fieldValues", [])]
@@ -1305,10 +1599,16 @@ async def process_jira_event(
                     "jira": updated_jira,
                 }
                 await twin_repo.update_field_hash(twin, new_field_hash)
-                logger.info("ones_issue_updated", ones_id=ones_id, jira_key=jira_key, fields=fields_synced)
+                logger.info(
+                    "ones_issue_updated",
+                    message=f"Updated ONES {ones_id} from Jira {jira_key} ({len(fields_synced)} field(s))",
+                    ones_id=ones_id,
+                    jira_key=jira_key,
+                    fields=fields_synced,
+                )
 
-            mark_written("ones", twin.ones_id, ttl_seconds=180)
-            mark_written("jira", twin.jira_key, ttl_seconds=180)
+            mark_written("ones", twin.ones_id, ttl_seconds=180, scope=pair_scope)
+            mark_written("jira", twin.jira_key, ttl_seconds=180, scope=pair_scope)
 
     except Exception as exc:
         error_message = str(exc)
@@ -1321,6 +1621,281 @@ async def process_jira_event(
         status="failed" if error_message else "success",
         ones_id=twin.ones_id if twin else None,
         jira_key=jira_key,
+        summary=summary,
+        fields_synced=fields_synced,
+        fields_skipped=fields_skipped,
+        fields_ignored=fields_ignored,
+        error_message=error_message,
+        duration_ms=duration_ms,
+    )
+
+
+async def _process_jira_to_jira_for_pair(
+    event: dict,
+    db: AsyncSession,
+    *,
+    db_pair: Any,
+    sync_log_id: int | None = None,
+) -> None:
+    """Execute bidirectional or unidirectional Jira <-> Jira sync for a ProjectPair."""
+    event_id = str(uuid.uuid4())
+    start_ms = int(time.time() * 1000)
+
+    jira_key: str = event.get("jira_key", "")
+    jira_project_key: str = event.get("jira_project_key", "")
+    event_type: str = event.get("event_type", "updated")
+    raw_issue: dict = event.get("raw_issue", {})
+
+    # Determine whether this event came from Side A ('a') or Side B ('b')
+    incoming_side = event.get("side")
+    if incoming_side not in ("a", "b"):
+        ev_conn = event.get("jira_connection_id")
+        if ev_conn is not None and ev_conn == db_pair.ones_connection_id and (not jira_project_key or jira_project_key == db_pair.ones_project_uuid):
+            incoming_side = "a"
+        elif ev_conn is not None and ev_conn == db_pair.jira_connection_id and (not jira_project_key or jira_project_key == db_pair.jira_project_key):
+            incoming_side = "b"
+        elif jira_project_key == db_pair.ones_project_uuid and jira_project_key != db_pair.jira_project_key:
+            incoming_side = "a"
+        else:
+            incoming_side = "b"
+
+    dst_side = "b" if incoming_side == "a" else "a"
+
+    if incoming_side == "a":
+        src_conn, dst_conn = db_pair.ones_connection, db_pair.jira_connection
+        src_proj, dst_proj = db_pair.ones_project_uuid, db_pair.jira_project_key
+        dst_issue_type = db_pair.jira_issue_type or "Task"
+        src_hash_slot, dst_hash_slot = "ones", "jira"
+        skip_direction = "jira_to_ones"
+        transform_direction = "ones_to_jira"
+    else:
+        src_conn, dst_conn = db_pair.jira_connection, db_pair.ones_connection
+        src_proj, dst_proj = db_pair.jira_project_key, db_pair.ones_project_uuid
+        dst_issue_type = db_pair.ones_issue_type or "Task"
+        src_hash_slot, dst_hash_slot = "jira", "ones"
+        skip_direction = "ones_to_jira"
+        transform_direction = "jira_to_ones"
+
+    # Debounce check scoped to (pair_id, side)
+    if should_skip_event(
+        source="jira",
+        item_id=jira_key,
+        scope=f"{db_pair.id}:{incoming_side}",
+    ):
+        logger.debug("process_jira_to_jira_skipped_loop_guard", jira_key=jira_key, pair_id=db_pair.id, side=incoming_side)
+        return
+
+    twin_repo = TwinLinkRepository(db)
+    twin = (
+        await twin_repo.get_by_ones_id(jira_key, project_pair_id=db_pair.id)
+        if incoming_side == "a"
+        else await twin_repo.get_by_jira_key(jira_key, project_pair_id=db_pair.id)
+    )
+
+    field_mappings = _format_db_field_mappings(db_pair.field_mappings)
+    field_mappings_by_id = {fm["field_id"]: fm for fm in field_mappings}
+    field_types_by_id = {fm["field_id"]: fm.get("field_type", "text") for fm in field_mappings}
+
+    summary = raw_issue.get("fields", {}).get("summary") or ""
+    log_repo = SyncLogRepository(db)
+    log_entry = await log_repo.get_by_id(sync_log_id) if sync_log_id else None
+    if log_entry:
+        await log_repo.update(
+            log_entry.id,
+            status="pending",
+            summary=summary or log_entry.summary,
+            ones_id=twin.ones_id if twin else (jira_key if incoming_side == "a" else log_entry.ones_id),
+            jira_key=twin.jira_key if twin else (jira_key if incoming_side == "b" else log_entry.jira_key),
+        )
+    else:
+        log_entry = await log_repo.create(
+            event_id=uuid.UUID(event_id),
+            source="jira",
+            event_type=event_type,
+            status="pending",
+            ones_id=twin.ones_id if twin else (jira_key if incoming_side == "a" else None),
+            jira_key=twin.jira_key if twin else (jira_key if incoming_side == "b" else None),
+            summary=summary,
+            payload=event,
+        )
+
+    fields_synced: list[str] = []
+    fields_skipped: list[str] = []
+    fields_ignored: list[str] = []
+    error_message = None
+
+    try:
+        async with JiraClient(connection=src_conn) as src_jira:
+            issue = await src_jira.get_issue(jira_key)
+            if isinstance(issue, dict):
+                summary = issue.get("fields", {}).get("summary") or summary
+
+        field_values = _extract_jira_fields(issue, field_mappings, side=incoming_side)
+        stored_hashes = _get_system_hashes(twin.field_hash, src_hash_slot) if twin else {}
+        diff_result = diff_fields(field_values, stored_hashes, field_types_by_id)
+
+        if not diff_result.has_changes and twin:
+            logger.debug("process_jira_to_jira_no_changes", jira_key=jira_key, pair_id=db_pair.id)
+            await log_repo.update(
+                log_entry.id,
+                status="skipped",
+                summary=summary,
+                fields_skipped=["no_changes"],
+                duration_ms=int(time.time() * 1000) - start_ms,
+            )
+            return
+
+        changed_to_sync = []
+        for fd in diff_result.changed_fields:
+            fm = field_mappings_by_id.get(fd.field_id, {})
+            has_src = bool(
+                (fm.get("ones_field") or fm.get("ones_field_uuid"))
+                if incoming_side == "a"
+                else (fm.get("jira_field") or fm.get("jira_field_id"))
+            )
+            if twin and not has_src:
+                continue
+            if fm.get("direction", "both") == skip_direction:
+                fields_skipped.append(f"{fd.field_id}:direction_{skip_direction}")
+                continue
+            changed_to_sync.append({"field_id": fd.field_id, "value": fd.new_value})
+
+        user_repo = UserMappingRepository(db)
+        all_users = await user_repo.get_all()
+        user_map = _build_user_map(
+            all_users,
+            direction=transform_direction,
+            ones_conn_id=db_pair.ones_connection_id,
+            jira_conn_id=db_pair.jira_connection_id,
+        )
+
+        dst_payload = _build_jira_update_payload(
+            changed_to_sync,
+            field_mappings_by_id,
+            user_map,
+            target_side=dst_side,
+            transform_direction=transform_direction,
+            source_is_jira=True,
+            summary=summary,
+        )
+
+        # Resolve status transition if status changed
+        status_fm = next((fm for fm in field_mappings if fm.get("field_type") == "status"), None)
+        new_status = None
+        if status_fm and status_fm.get("direction", "both") != skip_direction:
+            status_diff = next((fd for fd in diff_result.changed_fields if fd.field_id == status_fm["field_id"]), None)
+            if status_diff and status_diff.new_value is not None:
+                transformed_status = _transform_value(
+                    value=status_diff.new_value,
+                    field_type="status",
+                    direction=transform_direction,
+                    field_mapping=status_fm,
+                    user_map=user_map,
+                )
+                if isinstance(transformed_status, dict):
+                    new_status = transformed_status.get("name") or transformed_status.get("value")
+                elif transformed_status:
+                    new_status = str(transformed_status).strip()
+
+        async with JiraClient(connection=dst_conn) as dst_jira:
+            if not twin:
+                if not db_pair.sync_ticket_creation:
+                    await log_repo.update(
+                        log_entry.id,
+                        status="skipped",
+                        summary=summary,
+                        fields_skipped=["creation_sync_disabled"],
+                        duration_ms=int(time.time() * 1000) - start_ms,
+                    )
+                    return
+
+                if not dst_payload.get("summary"):
+                    dst_payload["summary"] = summary or f"Synced from {jira_key}"
+
+                create_payload = {
+                    "fields": {
+                        "project": {"key": dst_proj},
+                        "issuetype": {"name": dst_issue_type},
+                        "labels": [f"synced-from-{src_proj.lower()}"],
+                        **dst_payload,
+                    }
+                }
+                created = await dst_jira.create_issue(create_payload)
+                dst_key = created["key"]
+                fields_synced = list(dst_payload.keys())
+
+                if new_status:
+                    ok = await dst_jira.transition_to_status(dst_key, new_status)
+                    if ok:
+                        fields_synced.append("status")
+
+                src_hashes = diff_result.new_field_hash
+                dst_hashes = dict(src_hashes)
+                side_a_key = jira_key if incoming_side == "a" else dst_key
+                side_b_key = dst_key if incoming_side == "a" else jira_key
+                twin = await twin_repo.create(
+                    ones_id=side_a_key,
+                    ones_type=dst_issue_type,
+                    ones_project_uuid=db_pair.ones_project_uuid,
+                    jira_key=side_b_key,
+                    jira_project_key=db_pair.jira_project_key,
+                    direction=db_pair.direction,
+                    field_hash={
+                        src_hash_slot: src_hashes,
+                        dst_hash_slot: dst_hashes,
+                    },
+                    project_pair_id=db_pair.id,
+                    ones_connection_id=db_pair.ones_connection_id,
+                    jira_connection_id=db_pair.jira_connection_id,
+                )
+                logger.info(
+                    "jira_to_jira_issue_created",
+                    message=f"Created Jira {dst_key} from {jira_key} (Bridge #{db_pair.id})",
+                    src=jira_key,
+                    dst=dst_key,
+                    pair_id=db_pair.id,
+                )
+            else:
+                dst_key = twin.jira_key if incoming_side == "a" else twin.ones_id
+                if dst_payload:
+                    await dst_jira.update_issue(dst_key, dst_payload)
+                    fields_synced = list(dst_payload.keys())
+                if new_status:
+                    ok = await dst_jira.transition_to_status(dst_key, new_status)
+                    if ok:
+                        fields_synced.append("status")
+                    else:
+                        fields_skipped.append("status:no_transition")
+
+                existing_src = _get_system_hashes(twin.field_hash, src_hash_slot)
+                existing_dst = _get_system_hashes(twin.field_hash, dst_hash_slot)
+                updated_src = merge_hashes(existing_src, diff_result.new_field_hash)
+                updated_dst = merge_hashes(existing_dst, diff_result.new_field_hash)
+                await twin_repo.update_field_hash(
+                    twin,
+                    {src_hash_slot: updated_src, dst_hash_slot: updated_dst},
+                )
+                logger.info(
+                    "jira_to_jira_issue_updated",
+                    message=f"Updated Jira {dst_key} from {jira_key} ({len(fields_synced)} field(s))",
+                    src=jira_key,
+                    dst=dst_key,
+                    fields=fields_synced,
+                )
+
+            mark_written("jira", jira_key, ttl_seconds=180, scope=f"{db_pair.id}:{incoming_side}")
+            mark_written("jira", dst_key, ttl_seconds=180, scope=f"{db_pair.id}:{dst_side}")
+
+    except Exception as exc:
+        error_message = str(exc)
+        logger.error("process_jira_to_jira_failed", jira_key=jira_key, pair_id=db_pair.id, error=error_message)
+
+    duration_ms = int(time.time() * 1000) - start_ms
+    await log_repo.update(
+        log_entry.id,
+        status="failed" if error_message else "success",
+        ones_id=twin.ones_id if twin else (jira_key if incoming_side == "a" else None),
+        jira_key=twin.jira_key if twin else (jira_key if incoming_side == "b" else None),
         summary=summary,
         fields_synced=fields_synced,
         fields_skipped=fields_skipped,

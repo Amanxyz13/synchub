@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.connectors.jira.client import JiraClient
 from app.connectors.ones.client import ONESClient
 from app.db.database import get_db
@@ -25,6 +26,8 @@ logger = get_logger(__name__)
 
 
 class ProjectPairCreate(BaseModel):
+    source_platform: str = "ones"
+    target_platform: str = "jira"
     ones_project_uuid: str
     ones_project_name: str
     jira_project_key: str
@@ -38,6 +41,8 @@ class ProjectPairCreate(BaseModel):
 
 
 class ProjectPairUpdate(BaseModel):
+    source_platform: str | None = None
+    target_platform: str | None = None
     ones_project_name: str | None = None
     jira_project_key: str | None = None
     ones_issue_type: str | None = None
@@ -52,6 +57,8 @@ class ProjectPairUpdate(BaseModel):
 def _serialize(p: ProjectPair) -> dict:
     return {
         "id": p.id,
+        "source_platform": getattr(p, "source_platform", "ones") or "ones",
+        "target_platform": getattr(p, "target_platform", "jira") or "jira",
         "ones_project_uuid": p.ones_project_uuid,
         "ones_project_name": p.ones_project_name,
         "ones_issue_type": p.ones_issue_type,
@@ -87,6 +94,8 @@ async def create_project(
     """Create a new project pair / connector bridge."""
     repo = ProjectPairRepository(db)
     pair = await repo.create(
+        source_platform=body.source_platform,
+        target_platform=body.target_platform,
         ones_project_uuid=body.ones_project_uuid,
         ones_project_name=body.ones_project_name,
         jira_project_key=body.jira_project_key,
@@ -227,8 +236,17 @@ async def get_project_sync_status(
     twins_count = (await db.execute(twin_stmt)).scalar() or 0
 
     # 5. Connection hosts
-    ones_host = pair.ones_connection.host if pair.ones_connection else "https://ones-test.devops.jlr-apps.com"
-    jira_host = pair.jira_connection.host if pair.jira_connection else "https://jira-preprod.devops.jlr-apps.com"
+    app_settings = get_settings()
+    ones_host = (
+        pair.ones_connection.base_url
+        if pair.ones_connection
+        else (app_settings.ONES_BASE_URL or "")
+    )
+    jira_host = (
+        pair.jira_connection.base_url
+        if pair.jira_connection
+        else (app_settings.JIRA_BASE_URL or "")
+    )
 
     def _format_log(log: SyncLog | None) -> dict | None:
         if not log:

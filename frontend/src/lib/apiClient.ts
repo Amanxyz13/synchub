@@ -64,11 +64,17 @@ export const api = {
       get(`/discover/ones-fields/${projectUuid}`, connectionId ? { connection_id: connectionId } : undefined),
     discoverJiraFields: (projectKey: string, connectionId?: number | null) =>
       get(`/discover/jira-fields/${projectKey}`, connectionId ? { connection_id: connectionId } : undefined),
-    discoverOnesFieldOptions: (projectUuid: string, fieldUuid: string, connectionId?: number | null) =>
+    discoverOnesFieldOptions: (
+      projectUuid: string,
+      fieldUuid: string,
+      connectionId?: number | null,
+      issueType?: string | null,
+    ) =>
       get('/discover/field-options/ones', {
         project_uuid: projectUuid,
         field_uuid: fieldUuid,
         ...(connectionId ? { connection_id: connectionId } : {}),
+        ...(issueType ? { issue_type: issueType } : {}),
       }),
     discoverJiraFieldOptions: (projectKey: string, fieldId: string, connectionId?: number | null) =>
       get('/discover/field-options/jira', {

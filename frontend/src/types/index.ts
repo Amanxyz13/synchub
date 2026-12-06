@@ -88,6 +88,8 @@ export interface ConnectionCreate {
 
 export interface ProjectPair {
   id: number;
+  source_platform?: PlatformType | string;
+  target_platform?: PlatformType | string;
   ones_project_id?: string;
   ones_project_uuid: string;
   ones_project_name: string;
@@ -109,6 +111,8 @@ export interface ProjectPair {
 }
 
 export interface ProjectPairCreate {
+  source_platform?: PlatformType | string;
+  target_platform?: PlatformType | string;
   ones_project_uuid: string;
   ones_project_name: string;
   jira_project_key: string;

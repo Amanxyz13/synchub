@@ -40,12 +40,16 @@ logger = get_logger(__name__)
 @router.post("/webhooks/ones", status_code=status.HTTP_200_OK)
 @router.post("/api/webhooks/ones", status_code=status.HTTP_200_OK)
 @router.post("/webhook/ones", status_code=status.HTTP_200_OK)
+@router.post("/webhooks/ones/{connection_id}", status_code=status.HTTP_200_OK)
+@router.post("/api/webhooks/ones/{connection_id}", status_code=status.HTTP_200_OK)
 async def ones_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
+    connection_id: int | None = None,
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """
-    Receives ONES App and OpenAPI webhook callbacks.
+    Receives ONES App and OpenAPI webhook callbacks (optionally scoped to a Connection ID).
     Handles:
       1. Ping / Handshake verification: ONES sends {"id": "..."} upon registration,
          and expects {"id": payload["id"]} returned immediately with HTTP 200.
@@ -62,10 +66,17 @@ async def ones_webhook(
     # The server MUST respond with {"id": payload["id"]} or ONES marks the webhook failed.
     if isinstance(body, dict) and "id" in body and not body.get("messages") and not body.get("eventType"):
         ping_id = body.get("id")
-        logger.info("ones_webhook_ping_handshake", ping_id=ping_id)
+        logger.info("ones_webhook_ping_handshake", ping_id=ping_id, connection_id=connection_id)
         return {"id": ping_id}
 
     settings = get_settings()
+    service_user_id = settings.ONES_USER_ID
+    if connection_id is not None:
+        from app.db.models import Connection
+        conn = await db.get(Connection, connection_id)
+        if conn and conn.username:
+            service_user_id = conn.username
+
     events_to_process: list[dict[str, Any]] = []
 
     # 2. Parse ONES OpenAPI / Enterprise Webhook format (Format A: messages list)
@@ -84,11 +95,12 @@ async def ones_webhook(
                 continue
 
             # Layer 1 Loop Guard: Check if the actor was SyncHub service account
-            if settings.ONES_USER_ID and user_uuid == settings.ONES_USER_ID:
+            if service_user_id and user_uuid == service_user_id:
                 logger.info(
                     "ones_webhook_skip_self_user",
                     user_uuid=user_uuid,
                     task_uuid=task_uuid,
+                    connection_id=connection_id,
                     reason="Triggered by ONES service account",
                 )
                 continue
@@ -108,7 +120,7 @@ async def ones_webhook(
             else:
                 internal_event = "updated"
 
-            events_to_process.append({
+            ev_dict: dict[str, Any] = {
                 "source": "ones",
                 "event_type": internal_event,
                 "ones_id": task_uuid,
@@ -116,7 +128,10 @@ async def ones_webhook(
                 "user_uuid": user_uuid,
                 "raw_payload": msg,
                 "received_at": int(time.time() * 1000),
-            })
+            }
+            if connection_id is not None:
+                ev_dict["ones_connection_id"] = connection_id
+            events_to_process.append(ev_dict)
 
     # 3. Parse Legacy / Direct App event format (Format B)
     elif "data" in body or "eventType" in body:
@@ -135,14 +150,17 @@ async def ones_webhook(
             else:
                 internal_event = "updated"
 
-            events_to_process.append({
+            ev_dict = {
                 "source": "ones",
                 "event_type": internal_event,
                 "ones_id": ones_id,
                 "ones_project_uuid": ones_project_uuid,
                 "raw_payload": body,
                 "received_at": int(time.time() * 1000),
-            })
+            }
+            if connection_id is not None:
+                ev_dict["ones_connection_id"] = connection_id
+            events_to_process.append(ev_dict)
 
     if not events_to_process:
         logger.info("ones_webhook_no_actionable_events", payload_preview=str(body)[:200])
@@ -182,12 +200,16 @@ async def _process_ones_inline(event: dict) -> None:
 @router.post("/webhooks/jira", status_code=status.HTTP_200_OK)
 @router.post("/api/webhooks/jira", status_code=status.HTTP_200_OK)
 @router.post("/webhook/jira", status_code=status.HTTP_200_OK)
+@router.post("/webhooks/jira/{connection_id}", status_code=status.HTTP_200_OK)
+@router.post("/api/webhooks/jira/{connection_id}", status_code=status.HTTP_200_OK)
 async def jira_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
+    connection_id: int | None = None,
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """
-    Receives Jira webhook events (Data Center & Cloud).
+    Receives Jira webhook events (Data Center & Cloud), optionally scoped to a Connection ID.
     Register URL in Jira Admin → System → Advanced → WebHooks.
     Supports: issue_created, issue_updated, issue_deleted, comment_created.
     """
@@ -212,6 +234,11 @@ async def jira_webhook(
 
     settings = get_settings()
     configured_jira_user = (settings.JIRA_EMAIL or "").lower()
+    if connection_id is not None:
+        from app.db.models import Connection
+        conn = await db.get(Connection, connection_id)
+        if conn and conn.username:
+            configured_jira_user = conn.username.lower()
 
     # Drop immediately if this action was performed by the SyncHub service account
     if configured_jira_user and (
@@ -223,6 +250,7 @@ async def jira_webhook(
             "jira_webhook_skipped_self_sync",
             jira_key=jira_key,
             actor=actor_username,
+            connection_id=connection_id,
             reason="Triggered by SyncHub service account",
         )
         return {"status": "ignored", "reason": "self-sync"}
@@ -247,6 +275,7 @@ async def jira_webhook(
         webhook_event=webhook_event,
         jira_key=jira_key,
         project=jira_project_key,
+        connection_id=connection_id,
     )
 
     # Map event type
@@ -259,7 +288,7 @@ async def jira_webhook(
     else:
         internal_event = "updated"
 
-    event = {
+    event: dict[str, Any] = {
         "source": "jira",
         "event_type": internal_event,
         "jira_key": jira_key,
@@ -268,6 +297,8 @@ async def jira_webhook(
         "raw_payload": body,
         "received_at": int(time.time() * 1000),
     }
+    if connection_id is not None:
+        event["jira_connection_id"] = connection_id
 
     has_pubsub = bool(
         getattr(settings, "PUBSUB_TOPIC_ID", None)

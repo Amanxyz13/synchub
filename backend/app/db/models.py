@@ -128,11 +128,13 @@ class TimestampMixin:
 # ---------------------------------------------------------------------------
 
 class ProjectPair(TimestampMixin, Base):
-    """Maps a ONES project to a Jira project and stores sync direction + state."""
+    """Maps a Side-A project (ONES or Jira) to a Side-B project (Jira or ONES) and stores sync direction + state."""
 
     __tablename__ = "project_pairs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_platform: Mapped[str] = mapped_column(String(16), nullable=False, default="ones")
+    target_platform: Mapped[str] = mapped_column(String(16), nullable=False, default="jira")
     ones_project_uuid: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     ones_project_name: Mapped[str] = mapped_column(String(256), nullable=False)
     ones_issue_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -264,8 +266,14 @@ class UserMapping(TimestampMixin, Base):
     __tablename__ = "user_mappings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    ones_uuid: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
-    jira_account_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    ones_uuid: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    jira_account_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    ones_connection_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    jira_connection_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     email: Mapped[str | None] = mapped_column(String(256), nullable=True, index=True)
     display_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     # True when this mapping was created automatically by email matching
@@ -287,6 +295,15 @@ class TwinLink(TimestampMixin, Base):
     __tablename__ = "twin_links"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_pair_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("project_pairs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    ones_connection_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    jira_connection_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     # ONES side
     ones_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
@@ -481,12 +498,17 @@ class PollState(Base):
     """Stores the cursor / watermark for each project's polling loop."""
 
     __tablename__ = "poll_states"
-    __table_args__ = (UniqueConstraint("source", "project_id", name="uq_poll_states_source_project"),)
+    __table_args__ = (
+        UniqueConstraint("source", "connection_id", "project_id", name="uq_poll_states_source_conn_project"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 
     # e.g. "ones" or "jira"
     source: Mapped[str] = mapped_column(String(16), nullable=False)
+    connection_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     # ONES project UUID or Jira project key
     project_id: Mapped[str] = mapped_column(String(64), nullable=False)
 

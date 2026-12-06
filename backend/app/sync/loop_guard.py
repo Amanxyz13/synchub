@@ -44,19 +44,29 @@ class _DebounceStore:
         self._store: dict[str, float] = {}
         self._lock = Lock()
 
-    def mark(self, system: str, item_id: str, ttl_seconds: int = 60) -> None:
+    @staticmethod
+    def _build_key(system: str, item_id: str, scope: str | int | None = None) -> str:
+        if scope is not None and str(scope) != "":
+            return f"{system}:{scope}:{item_id}"
+        return f"{system}:{item_id}"
+
+    def mark(self, system: str, item_id: str, ttl_seconds: int = 60, scope: str | int | None = None) -> None:
         """Mark an ID as recently written by us."""
-        key = f"{system}:{item_id}"
+        key = self._build_key(system, item_id, scope)
         expiry = time.monotonic() + ttl_seconds
         with self._lock:
             self._store[key] = expiry
-        logger.debug("loop_guard_mark", system=system, id=item_id, ttl=ttl_seconds)
+        logger.debug("loop_guard_mark", system=system, id=item_id, scope=scope, ttl=ttl_seconds)
 
-    def is_marked(self, system: str, item_id: str) -> bool:
+    def is_marked(self, system: str, item_id: str, scope: str | int | None = None) -> bool:
         """Return True if this ID is still within the debounce window."""
-        key = f"{system}:{item_id}"
+        key = self._build_key(system, item_id, scope)
         with self._lock:
             expiry = self._store.get(key)
+            if expiry is None and scope is not None:
+                # Backward-compatible check for unscoped key
+                key = self._build_key(system, item_id, None)
+                expiry = self._store.get(key)
             if expiry is None:
                 return False
             if time.monotonic() > expiry:
@@ -81,22 +91,23 @@ _debounce = _DebounceStore()
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
-def mark_written(system: str, item_id: str, ttl_seconds: int = 60) -> None:
+def mark_written(system: str, item_id: str, ttl_seconds: int = 60, scope: str | int | None = None) -> None:
     """
     Call this AFTER writing to a system.
     Marks the item so we skip the bounce-back event.
 
     system: "ones" or "jira"
     item_id: the ONES UUID or Jira issue key
+    scope: optional connection_id or project_pair_id to isolate multi-connector instances
     """
-    _debounce.mark(system, item_id, ttl_seconds)
+    _debounce.mark(system, item_id, ttl_seconds, scope=scope)
 
 
-def is_our_write(system: str, item_id: str) -> bool:
+def is_our_write(system: str, item_id: str, scope: str | int | None = None) -> bool:
     """
     Returns True if we recently wrote to this item (it's a bounce-back we should skip).
     """
-    return _debounce.is_marked(system, item_id)
+    return _debounce.is_marked(system, item_id, scope=scope)
 
 
 def check_jira_issue_is_ours(issue: dict, our_label: str = "synced-from-ones") -> bool:
@@ -143,6 +154,7 @@ def should_skip_event(
     raw_issue: dict | None = None,
     ones_marker_field_uuid: str | None = None,
     jira_marker_label: str = "synced-from-ones",
+    scope: str | int | None = None,
 ) -> bool:
     """
     Master loop guard check. Call at the start of every sync event processing.
@@ -153,15 +165,17 @@ def should_skip_event(
         raw_issue: the raw issue dict from the event payload (for label/field check)
         ones_marker_field_uuid: UUID of the custom field in ONES used as marker
         jira_marker_label: label name used to mark Jira issues we created
+        scope: optional connection_id / project_pair_id for multi-connector isolation
 
     Returns True if the event should be skipped (it's our own write bouncing back).
     """
     # Layer 2: debounce check (fastest)
-    if is_our_write(source, item_id):
+    if is_our_write(source, item_id, scope=scope):
         logger.info(
             "loop_guard_debounce_skip",
             source=source,
             id=item_id,
+            scope=scope,
         )
         return True
 

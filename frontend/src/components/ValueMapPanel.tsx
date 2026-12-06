@@ -20,8 +20,12 @@ import type { FieldMapping, FieldOption } from '@/types';
 
 interface Props {
   fieldMapping: FieldMapping;
+  sourcePlatform?: string;
+  targetPlatform?: string;
   onesProjectUuid: string;
   jiraProjectKey: string;
+  onesIssueType?: string | null;
+  jiraIssueType?: string | null;
   onesConnectionId?: number | null;
   jiraConnectionId?: number | null;
   onClose: () => void;
@@ -29,14 +33,20 @@ interface Props {
 
 export function ValueMapPanel({
   fieldMapping,
+  sourcePlatform = 'ones',
+  targetPlatform = 'jira',
   onesProjectUuid,
   jiraProjectKey,
+  onesIssueType,
+  jiraIssueType,
   onesConnectionId,
   jiraConnectionId,
   onClose,
 }: Props) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const leftIsOnes = sourcePlatform.toLowerCase() === 'ones';
+  const rightIsOnes = targetPlatform.toLowerCase() === 'ones';
 
   const [selectedOnesOption, setSelectedOnesOption] = useState('');
   const [selectedJiraOption, setSelectedJiraOption] = useState('');
@@ -49,29 +59,27 @@ export function ValueMapPanel({
   });
   const valueMappings = mappingsData?.data || [];
 
-  // 2. Discover Live ONES Options from API
+  // 2. Discover Live Side A Options from API
+  const leftFieldId = fieldMapping.ones_field_uuid || fieldMapping.field_id || '';
   const { data: onesOptionsData } = useQuery({
-    queryKey: ['ones-field-options', onesProjectUuid, fieldMapping.ones_field_uuid, onesConnectionId],
+    queryKey: ['side-a-field-options', sourcePlatform, onesProjectUuid, leftFieldId, onesConnectionId, onesIssueType],
     queryFn: () =>
-      api.fieldMappings.discoverOnesFieldOptions(
-        onesProjectUuid,
-        fieldMapping.ones_field_uuid || fieldMapping.field_id || '',
-        onesConnectionId
-      ),
-    enabled: !!onesProjectUuid && (!!fieldMapping.ones_field_uuid || !!fieldMapping.field_id),
+      leftIsOnes
+        ? api.fieldMappings.discoverOnesFieldOptions(onesProjectUuid, leftFieldId, onesConnectionId, onesIssueType)
+        : api.fieldMappings.discoverJiraFieldOptions(onesProjectUuid, leftFieldId, onesConnectionId),
+    enabled: !!onesProjectUuid && !!leftFieldId,
   });
   const onesOptions: FieldOption[] = onesOptionsData?.data || [];
 
-  // 3. Discover Live Jira Options from API
+  // 3. Discover Live Side B Options from API
+  const rightFieldId = fieldMapping.jira_field_id || fieldMapping.field_id || '';
   const { data: jiraOptionsData } = useQuery({
-    queryKey: ['jira-field-options', jiraProjectKey, fieldMapping.jira_field_id, jiraConnectionId],
+    queryKey: ['side-b-field-options', targetPlatform, jiraProjectKey, rightFieldId, jiraConnectionId, jiraIssueType],
     queryFn: () =>
-      api.fieldMappings.discoverJiraFieldOptions(
-        jiraProjectKey,
-        fieldMapping.jira_field_id || fieldMapping.field_id || '',
-        jiraConnectionId
-      ),
-    enabled: !!jiraProjectKey && (!!fieldMapping.jira_field_id || !!fieldMapping.field_id),
+      rightIsOnes
+        ? api.fieldMappings.discoverOnesFieldOptions(jiraProjectKey, rightFieldId, jiraConnectionId, jiraIssueType)
+        : api.fieldMappings.discoverJiraFieldOptions(jiraProjectKey, rightFieldId, jiraConnectionId),
+    enabled: !!jiraProjectKey && !!rightFieldId,
   });
   const jiraOptions: FieldOption[] = jiraOptionsData?.data || [];
 
@@ -160,28 +168,40 @@ export function ValueMapPanel({
         </div>
 
         {/* Info Banner & Auto-Match */}
-        <div className="px-6 py-3 bg-indigo-50/60 border-b border-indigo-100 flex items-center justify-between gap-3">
-          <p className="text-xs text-indigo-900">
-            Map allowed choice options between ONES and Jira.
-          </p>
-          {onesOptions.length > 0 && jiraOptions.length > 0 && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleAutoMatch}
-              className="text-xs border-indigo-300 text-indigo-700 bg-white hover:bg-indigo-50 flex items-center gap-1.5 shrink-0"
-            >
-              <Wand2 className="w-3.5 h-3.5 text-indigo-600" /> Auto-Match Names
-            </Button>
+        <div className="px-6 py-3 bg-indigo-50/60 border-b border-indigo-100 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-indigo-900">
+              Map allowed choice options between {leftIsOnes ? 'ONES' : 'Side A'} and{' '}
+              {rightIsOnes ? 'ONES' : 'Jira'}.
+            </p>
+            {onesOptions.length > 0 && jiraOptions.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleAutoMatch}
+                className="text-xs border-indigo-300 text-indigo-700 bg-white hover:bg-indigo-50 flex items-center gap-1.5 shrink-0"
+              >
+                <Wand2 className="w-3.5 h-3.5 text-indigo-600" /> Auto-Match Names
+              </Button>
+            )}
+          </div>
+          {(jiraOptions.some((j: any) => j.observed) ||
+            (fieldMapping as any).options?.jira_value_format === 'scalar') && (
+            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+              <strong>Jira Database Picker field:</strong> Jira stores numeric row IDs (e.g.{' '}
+              <code>287</code>, <code>180</code>) rather than external DB text labels. Choices below
+              are row IDs observed in recent issues — or switch to <strong>Custom Text Input</strong>{' '}
+              to map any row ID.
+            </p>
           )}
         </div>
 
         {/* Existing Option Mappings List */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
           <div className="grid grid-cols-[1fr,auto,1fr,auto] gap-2 text-[11px] font-bold uppercase tracking-wider text-gray-400 px-1">
-            <span className="text-purple-700">ONES Option</span>
+            <span className="text-purple-700">{leftIsOnes ? 'ONES Option' : 'Side A (Jira) Option'}</span>
             <span />
-            <span className="text-sky-700">Jira Option</span>
+            <span className="text-sky-700">{rightIsOnes ? 'Side B (ONES) Option' : 'Jira Option'}</span>
             <span />
           </div>
 
@@ -269,7 +289,7 @@ export function ValueMapPanel({
               >
                 <option value="">-- Jira Choice --</option>
                 {jiraOptions.map(j => (
-                  <option key={j.id || j.name} value={j.name || j.value}>
+                  <option key={j.id || j.value || j.name} value={j.value || j.name}>
                     {j.name || j.value}
                   </option>
                 ))}

@@ -69,6 +69,8 @@ class ONESClient:
         self._client: httpx.AsyncClient | None = None
         self._options_cache: dict[str, list[dict]] | None = None
         self._options_cache_ts: float = 0.0
+        self._field_alias_to_uuid: dict[str, str] = {}
+        self._plugin_options_cache: dict[tuple[str, str, str], tuple[float, list[dict]]] = {}
 
     async def __aenter__(self) -> "ONESClient":
         self._client = httpx.AsyncClient(
@@ -777,13 +779,156 @@ class ONESClient:
         logger.info("ones_get_issue_statuses", count=len(statuses))
         return statuses
 
+    async def _get_plugin_field_options(
+        self,
+        project_uuid: str,
+        field_uuid: str,
+        issue_type_uuid: str | None = None,
+    ) -> list[dict]:
+        """
+        Fetch dynamic plugin-populated field options via ONES OpenAPI v3alpha:
+        POST {host_root}/openapi/v3alpha/field/plugin-options
+        """
+        cache_key = (project_uuid or "", str(field_uuid), issue_type_uuid or "")
+        now = time.time()
+        cached_entry = self._plugin_options_cache.get(cache_key)
+        if cached_entry and (now - cached_entry[0]) <= 600:
+            return cached_entry[1]
+
+        client = self._client_or_raise()
+        # Strip any /api or /openapi/v2 path so we hit {host_root}/openapi/v3alpha/field/plugin-options
+        host_root = str(client.base_url.copy_with(path="", query=None)).rstrip("/")
+        plugin_options_url = f"{host_root}/openapi/v3alpha/field/plugin-options"
+
+        resolved_issue_type = issue_type_uuid
+        if issue_type_uuid and project_uuid:
+            try:
+                issue_types = await self.get_issue_types(project_uuid)
+                by_id = {str(it.get("uuid") or "") for it in issue_types}
+                if issue_type_uuid not in by_id:
+                    matched_it = next(
+                        (
+                            it.get("uuid")
+                            for it in issue_types
+                            if str(it.get("name") or "").strip().lower() == str(issue_type_uuid).strip().lower()
+                        ),
+                        None,
+                    )
+                    if matched_it:
+                        resolved_issue_type = str(matched_it)
+            except Exception:
+                pass
+
+        context: dict[str, str] = {}
+        if project_uuid:
+            context["project_uuid"] = project_uuid
+        if resolved_issue_type:
+            context["issue_type_uuid"] = resolved_issue_type
+
+        params = {"teamID": self._team_uuid} if self._team_uuid else {}
+        page = 1
+        size = 50
+        plugin_options: list[dict] = []
+
+        while True:
+            post_body: dict[str, Any] = {
+                "field_uuid": str(field_uuid),
+                "pagination": {
+                    "page": page,
+                    "size": size,
+                },
+            }
+            if context:
+                post_body["context"] = context
+
+            try:
+                resp = await client.post(
+                    plugin_options_url,
+                    params=params,
+                    json=post_body,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "ones_plugin_options_request_failed",
+                    field_uuid=field_uuid,
+                    url=plugin_options_url,
+                    error=str(exc),
+                )
+                break
+
+            if resp.status_code != 200:
+                logger.warning(
+                    "ones_plugin_options_http_error",
+                    field_uuid=field_uuid,
+                    status=resp.status_code,
+                    url=str(resp.url),
+                    body=resp.text[:300],
+                )
+                break
+
+            try:
+                payload = resp.json()
+            except Exception as exc:
+                logger.warning(
+                    "ones_plugin_options_invalid_json",
+                    field_uuid=field_uuid,
+                    body=resp.text[:300],
+                    error=str(exc),
+                )
+                break
+            if not isinstance(payload, dict) or payload.get("result") != "SUCCESS":
+                logger.warning(
+                    "ones_plugin_options_non_success",
+                    field_uuid=field_uuid,
+                    payload=str(payload)[:300],
+                )
+                break
+
+            data = payload.get("data") or {}
+            raw_options = data.get("options") or []
+            if not raw_options:
+                break
+
+            for opt in raw_options:
+                if not isinstance(opt, dict):
+                    continue
+                opt_id = str(opt.get("uuid") or opt.get("id") or "").strip()
+                opt_label = str(opt.get("value") or opt.get("name") or opt_id).strip()
+                if opt_id:
+                    plugin_options.append({
+                        "uuid": opt_id,
+                        "name": opt_label,
+                        "value": opt_label,
+                    })
+
+            page_result = data.get("page_result") or {}
+            total = page_result.get("total")
+            if total is None or page * size >= int(total):
+                break
+            page += 1
+
+        if plugin_options:
+            self._plugin_options_cache[cache_key] = (now, plugin_options)
+            logger.info(
+                "ones_plugin_options_fetched",
+                field_uuid=field_uuid,
+                project=project_uuid,
+                count=len(plugin_options),
+            )
+        return plugin_options
+
     @with_retry_async()
-    async def get_field_options(self, project_uuid: str, field_uuid: str) -> list[dict]:
+    async def get_field_options(
+        self,
+        project_uuid: str,
+        field_uuid: str,
+        issue_type_uuid: str | None = None,
+    ) -> list[dict]:
         """
         Fetch allowed dropdown / choice values for a ONES field.
         Uses /openapi/v2/project/issueStatuses for issue status (field005),
-        and /openapi/v2/project/issueFields to retrieve configured choices for custom fields.
-        Cached in-memory to provide instant response in Planview Hub Option Mapper.
+        /openapi/v2/project/issueFields for standard choice fields, and falls back
+        to /openapi/v3alpha/field/plugin-options for ONEScript/plugin-driven fields.
         """
         target = str(field_uuid).strip()
         # Status field (field005) uses dedicated /openapi/v2/project/issueStatuses API
@@ -822,6 +967,16 @@ class ONESClient:
                         batch = inner
 
                 for item in batch:
+                    fid = str(item.get("id") or item.get("uuid") or "")
+                    fname = str(item.get("name") or "")
+                    if fid:
+                        self._field_alias_to_uuid[fid] = fid
+                        if fname:
+                            self._field_alias_to_uuid[fname.lower()] = fid
+                        for alias in (item.get("aliases") or []):
+                            if alias:
+                                self._field_alias_to_uuid[str(alias)] = fid
+
                     raw_opts = item.get("options") or []
                     if raw_opts:
                         parsed = [
@@ -833,8 +988,6 @@ class ONESClient:
                             for o in raw_opts
                             if isinstance(o, dict)
                         ]
-                        fid = str(item.get("id") or item.get("uuid") or "")
-                        fname = str(item.get("name") or "")
                         if fid:
                             options_map[fid] = parsed
                         if fname:
@@ -881,4 +1034,14 @@ class ONESClient:
         except Exception:
             pass
 
-        return []
+        # Fallback for plugin-driven fields (e.g. plugin_single_option / ONEScript fields)
+        canonical_field_uuid = (
+            self._field_alias_to_uuid.get(target)
+            or self._field_alias_to_uuid.get(target.lower())
+            or target
+        )
+        return await self._get_plugin_field_options(
+            project_uuid=project_uuid,
+            field_uuid=canonical_field_uuid,
+            issue_type_uuid=issue_type_uuid,
+        )

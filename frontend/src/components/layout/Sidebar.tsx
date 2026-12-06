@@ -13,6 +13,7 @@ import React, { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
+  Plug,
   GitMerge,
   FileText,
   AlertCircle,
@@ -33,11 +34,12 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard',        to: '/dashboard', icon: LayoutDashboard },
-  { label: 'Connector Bridge', to: '/projects',  icon: GitMerge },
-  { label: 'Ticket Monitor',   to: '/logs',      icon: FileText },
-  { label: 'Dead Letter Queue',to: '/dlq',       icon: AlertCircle },
-  { label: 'Settings',         to: '/settings',  icon: Settings },
+  { label: 'Dashboard',        to: '/dashboard',  icon: LayoutDashboard },
+  { label: 'Connectors',       to: '/connectors', icon: Plug },
+  { label: 'Connector Bridge', to: '/projects',   icon: GitMerge },
+  { label: 'Ticket Monitor',   to: '/logs',       icon: FileText },
+  { label: 'Dead Letter Queue',to: '/dlq',        icon: AlertCircle },
+  { label: 'Settings',         to: '/settings',   icon: Settings },
 ];
 
 /* ── Component ─────────────────────────────────────────────────────────── */
@@ -72,7 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ dlqCount = 0 }) => {
           <div>
             <span className="text-lg font-bold text-gray-900 leading-none">SyncHub</span>
             <p className="text-[10px] text-gray-400 mt-0.5 font-medium tracking-wide uppercase">
-              ONES ↔ Jira
+              Multi-Repo Sync
             </p>
           </div>
         )}

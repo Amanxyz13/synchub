@@ -73,6 +73,36 @@ class ProjectPairRepository:
         result = await self._session.execute(stmt)
         return result.scalars().first()
 
+    async def get_all_by_ones_uuid(
+        self,
+        ones_project_uuid: str,
+        *,
+        ones_connection_id: int | None = None,
+        enabled_only: bool = True,
+    ) -> list[ProjectPair]:
+        """Fetch all ProjectPairs where either side is ONES with this project UUID."""
+        from sqlalchemy import and_, or_
+        side_a = and_(
+            ProjectPair.source_platform == "ones",
+            ProjectPair.ones_project_uuid == ones_project_uuid,
+            *( [ProjectPair.ones_connection_id == ones_connection_id] if ones_connection_id is not None else [] ),
+        )
+        side_b = and_(
+            ProjectPair.target_platform == "ones",
+            ProjectPair.jira_project_key == ones_project_uuid,
+            *( [ProjectPair.jira_connection_id == ones_connection_id] if ones_connection_id is not None else [] ),
+        )
+        stmt = (
+            select(ProjectPair)
+            .options(selectinload(ProjectPair.ones_connection), selectinload(ProjectPair.jira_connection))
+            .where(or_(side_a, side_b))
+        )
+        if enabled_only:
+            stmt = stmt.where(ProjectPair.enabled.is_(True))
+        stmt = stmt.order_by(ProjectPair.id.asc())
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
     async def get_by_jira_key(self, jira_project_key: str) -> ProjectPair | None:
         """Fetch a ProjectPair by its Jira project key, or ``None``."""
         stmt = (
@@ -84,6 +114,36 @@ class ProjectPairRepository:
         result = await self._session.execute(stmt)
         return result.scalars().first()
 
+    async def get_all_by_jira_key(
+        self,
+        jira_project_key: str,
+        *,
+        jira_connection_id: int | None = None,
+        enabled_only: bool = True,
+    ) -> list[ProjectPair]:
+        """Fetch all ProjectPairs where either side is Jira with this project key."""
+        from sqlalchemy import and_, or_
+        side_a = and_(
+            ProjectPair.source_platform == "jira",
+            ProjectPair.ones_project_uuid == jira_project_key,
+            *( [ProjectPair.ones_connection_id == jira_connection_id] if jira_connection_id is not None else [] ),
+        )
+        side_b = and_(
+            ProjectPair.target_platform == "jira",
+            ProjectPair.jira_project_key == jira_project_key,
+            *( [ProjectPair.jira_connection_id == jira_connection_id] if jira_connection_id is not None else [] ),
+        )
+        stmt = (
+            select(ProjectPair)
+            .options(selectinload(ProjectPair.ones_connection), selectinload(ProjectPair.jira_connection))
+            .where(or_(side_a, side_b))
+        )
+        if enabled_only:
+            stmt = stmt.where(ProjectPair.enabled.is_(True))
+        stmt = stmt.order_by(ProjectPair.id.asc())
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
     # ------------------------------------------------------------------
     # Writes
     # ------------------------------------------------------------------
@@ -94,6 +154,8 @@ class ProjectPairRepository:
         ones_project_uuid: str,
         ones_project_name: str,
         jira_project_key: str,
+        source_platform: str = "ones",
+        target_platform: str = "jira",
         ones_issue_type: str | None = None,
         jira_issue_type: str | None = None,
         ones_connection_id: int | None = None,
@@ -104,6 +166,8 @@ class ProjectPairRepository:
     ) -> ProjectPair:
         """Insert a new ProjectPair record."""
         pair = ProjectPair(
+            source_platform=source_platform,
+            target_platform=target_platform,
             ones_project_uuid=ones_project_uuid,
             ones_project_name=ones_project_name,
             jira_project_key=jira_project_key,
@@ -130,6 +194,8 @@ class ProjectPairRepository:
         self,
         pair: ProjectPair | int,
         *,
+        source_platform: str | None = None,
+        target_platform: str | None = None,
         ones_project_name: str | None = None,
         jira_project_key: str | None = None,
         ones_issue_type: str | None = None,
@@ -150,6 +216,10 @@ class ProjectPairRepository:
                 return None
             pair = target
 
+        if source_platform is not None:
+            pair.source_platform = source_platform
+        if target_platform is not None:
+            pair.target_platform = target_platform
         if ones_project_name is not None:
             pair.ones_project_name = ones_project_name
         if jira_project_key is not None:

@@ -23,6 +23,7 @@ import Layout from '@/components/layout/Layout';
 /* ── Lazy Page Imports ─────────────────────────────────────────────────── */
 
 const DashboardPage   = lazy(() => import('@/pages/DashboardPage'));
+const ConnectorsPage  = lazy(() => import('@/pages/ConnectorsPage'));
 const ProjectsPage    = lazy(() => import('@/pages/ProjectsPage'));
 const FieldMapperPage = lazy(() => import('@/pages/FieldMapperPage'));
 const UserMappingPage = lazy(() => import('@/pages/UserMappingPage'));
@@ -53,6 +54,7 @@ const App: React.FC = () => {
         {/* Layout wrapper for all authenticated pages */}
         <Route element={<Layout />}>
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/connectors" element={<ConnectorsPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/projects/:id/fields" element={<FieldMapperPage />} />
           <Route path="/users" element={<UserMappingPage />} />

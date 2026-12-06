@@ -235,13 +235,18 @@ async def discover_ones_field_options(
     project_uuid: str,
     field_uuid: str,
     connection_id: int | None = Query(None),
+    issue_type: str | None = Query(None),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Fetch allowed dropdown choices / options for a ONES field."""
     try:
         client = await _get_ones_client(db, connection_id)
         async with client as ones:
-            options = await ones.get_field_options(project_uuid, field_uuid)
+            options = await ones.get_field_options(
+                project_uuid,
+                field_uuid,
+                issue_type_uuid=issue_type,
+            )
         return {"data": options}
     except Exception as exc:
         logger.warning("discover_ones_field_options_failed", error=str(exc))

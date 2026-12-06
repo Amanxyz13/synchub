@@ -119,6 +119,10 @@ class Settings(BaseSettings):
         default="INFO",
         description="Minimum log level to emit.",
     )
+    SQL_ECHO: bool = Field(
+        default=False,
+        description="Enable raw SQLAlchemy SQL statement logging (noisy; keep False in normal use).",
+    )
 
     # ------------------------------------------------------------------
     # Webhook secrets

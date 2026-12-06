@@ -22,6 +22,7 @@ import {
   Sliders,
   Search,
   CheckCircle2,
+  AlertTriangle,
   Layers,
   Sparkles,
 } from 'lucide-react';
@@ -45,6 +46,11 @@ const FIELD_TYPES = [
   { value: 'attachment', label: 'Attachment' },
   { value: 'comment', label: 'Comment' },
 ];
+
+const isDbPickerField = (f: any): boolean => {
+  const customType = String(f?.schema?.custom || '').toLowerCase();
+  return customType.includes('database-picker-cf');
+};
 
 type FieldCategory = 'text' | 'rich_text' | 'number' | 'date' | 'boolean' | 'select' | 'user';
 
@@ -127,6 +133,7 @@ const FALLOUT_PRESETS_BY_CATEGORY: Record<
   { label: string; value: string }[]
 > = {
   text: [
+    { label: 'Same as Title / Summary', value: '[SOURCE_SUMMARY]' },
     { label: 'N/A', value: 'N/A' },
     { label: 'None', value: 'None' },
     { label: 'Unspecified', value: 'Unspecified' },
@@ -134,6 +141,7 @@ const FALLOUT_PRESETS_BY_CATEGORY: Record<
     { label: 'TBD', value: 'TBD' },
   ],
   rich_text: [
+    { label: 'Same as Title / Summary', value: '[SOURCE_SUMMARY]' },
     { label: 'No description provided', value: '<p>No description provided.</p>' },
     { label: 'N/A', value: 'N/A' },
     { label: 'None', value: 'None' },
@@ -191,6 +199,9 @@ export default function FieldMapperPage() {
   const [jiraLimit, setJiraLimit] = useState(150);
 
   // Active Selection for Mapping
+  const [mappingMode, setMappingMode] = useState<'pair' | 'default'>('pair');
+  const [defaultTargetSide, setDefaultTargetSide] = useState<'a' | 'b'>('b');
+  const [defaultRuleValue, setDefaultRuleValue] = useState('');
   const [selectedOnesField, setSelectedOnesField] = useState<any | null>(null);
   const [selectedJiraField, setSelectedJiraField] = useState<any | null>(null);
   const [mappingDirection, setMappingDirection] = useState<'both' | 'ones_to_jira' | 'jira_to_ones'>('both');
@@ -212,6 +223,10 @@ export default function FieldMapperPage() {
     queryFn: () => api.projects.getById(projectId),
   });
   const project = projectData?.data;
+  const leftPlatform = (project?.source_platform || 'ones').toLowerCase();
+  const rightPlatform = (project?.target_platform || 'jira').toLowerCase();
+  const leftIsOnes = leftPlatform === 'ones';
+  const rightIsOnes = rightPlatform === 'ones';
 
   // 2. Fetch Existing Field Mappings
   const { data: mappingsData, isLoading: loadingMappings } = useQuery({
@@ -220,29 +235,41 @@ export default function FieldMapperPage() {
   });
   const mappings: FieldMapping[] = mappingsData?.data || [];
 
-  // 3. Discover ONES Fields Live
+  // 3. Discover Left (Side A) Fields Live
   const {
     data: onesFieldsData,
     refetch: refetchOnesFields,
     isFetching: fetchingOnes,
   } = useQuery({
-    queryKey: ['ones-fields', project?.ones_project_uuid, project?.ones_connection_id],
-    queryFn: () => api.fieldMappings.discoverOnesFields(project!.ones_project_uuid, project?.ones_connection_id),
+    queryKey: ['side-a-fields', leftPlatform, project?.ones_project_uuid, project?.ones_connection_id],
+    queryFn: () =>
+      leftIsOnes
+        ? api.fieldMappings.discoverOnesFields(project!.ones_project_uuid, project?.ones_connection_id)
+        : api.fieldMappings.discoverJiraFields(project!.ones_project_uuid, project?.ones_connection_id),
     enabled: !!project?.ones_project_uuid,
   });
-  const onesFields: any[] = onesFieldsData?.data || [];
+  const onesFields: any[] = (onesFieldsData?.data || []).map((f: any) => ({
+    ...f,
+    uuid: f.uuid || f.id,
+  }));
 
-  // 4. Discover Jira Fields Live
+  // 4. Discover Right (Side B) Fields Live
   const {
     data: jiraFieldsData,
     refetch: refetchJiraFields,
     isFetching: fetchingJira,
   } = useQuery({
-    queryKey: ['jira-fields', project?.jira_project_key, project?.jira_connection_id],
-    queryFn: () => api.fieldMappings.discoverJiraFields(project!.jira_project_key, project?.jira_connection_id),
+    queryKey: ['side-b-fields', rightPlatform, project?.jira_project_key, project?.jira_connection_id],
+    queryFn: () =>
+      rightIsOnes
+        ? api.fieldMappings.discoverOnesFields(project!.jira_project_key, project?.jira_connection_id)
+        : api.fieldMappings.discoverJiraFields(project!.jira_project_key, project?.jira_connection_id),
     enabled: !!project?.jira_project_key,
   });
-  const jiraFields: any[] = jiraFieldsData?.data || [];
+  const jiraFields: any[] = (jiraFieldsData?.data || []).map((f: any) => ({
+    ...f,
+    id: f.id || f.uuid,
+  }));
 
   // Create Mapping Mutation
   const createMappingMutation = useMutation({
@@ -251,7 +278,8 @@ export default function FieldMapperPage() {
       queryClient.invalidateQueries({ queryKey: ['field-mappings', projectId] });
       setSelectedOnesField(null);
       setSelectedJiraField(null);
-      toast({ title: 'Field mapping connected', variant: 'success' });
+      setDefaultRuleValue('');
+      toast({ title: 'Field mapping saved', variant: 'success' });
     },
     onError: (err: any) => {
       toast({ title: 'Failed to connect field', description: err.message, variant: 'error' });
@@ -267,7 +295,7 @@ export default function FieldMapperPage() {
     },
   });
 
-  // Update Transformation Mutation
+  // Update Transformation Mutation (preserve system hints like jira_value_format)
   const updateTransformMutation = useMutation({
     mutationFn: ({ id, options }: { id: number; options: any }) =>
       api.fieldMappings.update(projectId, id, { options }),
@@ -281,8 +309,46 @@ export default function FieldMapperPage() {
     },
   });
 
-  // Handle Connecting Selected Fields
+  // Handle Connecting Selected Fields OR Adding a Target Default Rule
   const handleConnectFields = () => {
+    if (mappingMode === 'default') {
+      const targetField = defaultTargetSide === 'a' ? selectedOnesField : selectedJiraField;
+      if (!targetField || !defaultRuleValue.trim()) return;
+
+      const rawId = targetField.uuid || targetField.id || targetField.name || 'default_field';
+      const cleanId = String(rawId)
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 56);
+      const fieldId = `default_${cleanId || Date.now()}`;
+
+      const targetOptions: Record<string, any> = {
+        transform: 'direct',
+        fallback_value: defaultRuleValue.trim(),
+      };
+      if (isDbPickerField(targetField)) {
+        targetOptions.jira_value_format = 'scalar';
+      }
+
+      createMappingMutation.mutate({
+        field_id: fieldId,
+        label:
+          defaultTargetSide === 'a'
+            ? `${targetField.name} (Side A Default)`
+            : `${targetField.name} (Side B Default)`,
+        ones_field: defaultTargetSide === 'a' ? targetField.name : null,
+        ones_field_uuid: defaultTargetSide === 'a' ? (targetField.uuid || targetField.id) : null,
+        jira_field: defaultTargetSide === 'b' ? targetField.name : null,
+        jira_field_id: defaultTargetSide === 'b' ? (targetField.id || targetField.uuid) : null,
+        field_type: mappingType,
+        direction: defaultTargetSide === 'a' ? 'jira_to_ones' : 'ones_to_jira',
+        options: targetOptions,
+      });
+      return;
+    }
+
     if (!selectedOnesField || !selectedJiraField) return;
 
     const label = `${selectedOnesField.name} ↔ ${selectedJiraField.name}`;
@@ -295,6 +361,13 @@ export default function FieldMapperPage() {
       .slice(0, 64);
     const fieldId = cleanId || `field_${Date.now()}`;
 
+    const pairOptions: Record<string, any> = {
+      transform: 'direct',
+    };
+    if (isDbPickerField(selectedJiraField) || isDbPickerField(selectedOnesField)) {
+      pairOptions.jira_value_format = 'scalar';
+    }
+
     createMappingMutation.mutate({
       field_id: fieldId,
       label,
@@ -304,9 +377,7 @@ export default function FieldMapperPage() {
       jira_field_id: selectedJiraField.id,
       field_type: mappingType,
       direction: mappingDirection,
-      options: {
-        transform: 'direct',
-      },
+      options: pairOptions,
     });
   };
 
@@ -315,6 +386,7 @@ export default function FieldMapperPage() {
     setTransformModalField(fm);
     const opts = (fm as any).options || {};
     setTransformForm({
+      ...opts,
       transform: opts.transform || 'direct',
       fallback_value: opts.fallback_value || '',
       prefix: opts.prefix || '',
@@ -323,9 +395,76 @@ export default function FieldMapperPage() {
     });
   };
 
-  // Mapped sets for visual indicators
+  // Mapped sets & lookup maps for visual indicators and duplicate-selection warnings
   const mappedOnesUuids = new Set(mappings.map((m: any) => m.ones_field_uuid).filter(Boolean));
   const mappedJiraIds = new Set(mappings.map((m: any) => m.jira_field_id).filter(Boolean));
+
+  const mappingsByOnesUuid = mappings.reduce((acc: Record<string, any[]>, m: any) => {
+    if (m.ones_field_uuid) {
+      (acc[m.ones_field_uuid] ||= []).push(m);
+    }
+    return acc;
+  }, {});
+
+  const mappingsByJiraId = mappings.reduce((acc: Record<string, any[]>, m: any) => {
+    if (m.jira_field_id) {
+      (acc[m.jira_field_id] ||= []).push(m);
+    }
+    return acc;
+  }, {});
+
+  const selectedLeftExisting = selectedOnesField ? (mappingsByOnesUuid[selectedOnesField.uuid] || []) : [];
+  const selectedRightExisting = selectedJiraField ? (mappingsByJiraId[selectedJiraField.id] || []) : [];
+  const exactPairExists =
+    mappingMode === 'pair' &&
+    !!selectedOnesField &&
+    !!selectedJiraField &&
+    mappings.some(
+      (m: any) =>
+        m.ones_field_uuid === selectedOnesField.uuid && m.jira_field_id === selectedJiraField.id
+    );
+  const hasSelectionOverlap =
+    mappingMode === 'pair'
+      ? selectedLeftExisting.length > 0 || selectedRightExisting.length > 0
+      : defaultTargetSide === 'a'
+      ? selectedLeftExisting.length > 0
+      : selectedRightExisting.length > 0;
+
+  const handleSelectLeftField = (f: any) => {
+    setSelectedOnesField(f);
+    if (f.type && FIELD_TYPES.some(t => t.value === f.type)) {
+      setMappingType(f.type);
+    }
+    const existing = mappingsByOnesUuid[f.uuid] || [];
+    if (existing.length > 0) {
+      const linkedNames = existing
+        .map((m: any) => m.jira_field || m.options?.fallback_value || m.label)
+        .join(', ');
+      toast({
+        title: `"${f.name}" is already mapped`,
+        description: `Currently linked to: ${linkedNames}. Selecting it again will add another rule if you connect it.`,
+        variant: 'warning',
+      });
+    }
+  };
+
+  const handleSelectRightField = (f: any) => {
+    setSelectedJiraField(f);
+    if (isDbPickerField(f) && (!selectedOnesField || mappingMode === 'default')) {
+      setMappingType(String(f.schema?.type || '').toLowerCase() === 'array' ? 'multiselect' : 'select');
+    }
+    const existing = mappingsByJiraId[f.id] || [];
+    if (existing.length > 0) {
+      const linkedNames = existing
+        .map((m: any) => m.ones_field || m.options?.fallback_value || m.label)
+        .join(', ');
+      toast({
+        title: `"${f.name}" is already mapped`,
+        description: `Currently linked to: ${linkedNames}. Selecting it again will add another rule if you connect it.`,
+        variant: 'warning',
+      });
+    }
+  };
 
   // Filtered lists
   const filteredOnes = onesFields.filter((f: any) => {
@@ -450,7 +589,7 @@ export default function FieldMapperPage() {
             <div>
               <div className="flex items-center gap-1.5">
                 <h2 className="text-xs font-bold text-purple-950 uppercase tracking-wide">
-                  🟣 ONES Fields ({filteredOnes.length})
+                  {leftIsOnes ? '🟣 ONES Fields' : '🔵 Jira Fields (Side A)'} ({filteredOnes.length})
                 </h2>
                 {project?.ones_connection_name && (
                   <span className="text-[10px] font-semibold text-purple-700 bg-purple-200/60 px-1.5 py-0.2 rounded">
@@ -490,15 +629,12 @@ export default function FieldMapperPage() {
               return (
                 <div
                   key={f.uuid}
-                  onClick={() => {
-                    setSelectedOnesField(f);
-                    if (f.type && FIELD_TYPES.some(t => t.value === f.type)) {
-                      setMappingType(f.type);
-                    }
-                  }}
+                  onClick={() => handleSelectLeftField(f)}
                   className={`p-2.5 rounded-lg border text-xs cursor-pointer transition-all flex items-center justify-between ${
                     isSelected
                       ? 'border-purple-600 bg-purple-50/80 shadow-xs ring-1 ring-purple-600 font-semibold text-purple-950'
+                      : isMapped
+                      ? 'border-emerald-200 bg-emerald-50/30 hover:border-emerald-300 text-gray-800'
                       : 'border-gray-100 hover:border-purple-200 hover:bg-purple-50/30 text-gray-800'
                   }`}
                 >
@@ -506,9 +642,16 @@ export default function FieldMapperPage() {
                     {isMapped && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
                     <span className="truncate">{f.name}</span>
                   </div>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded border uppercase font-medium ${FIELD_TYPE_COLORS[f.type] || 'bg-gray-100 text-gray-600'}`}>
-                    {f.type}
-                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isMapped && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold uppercase">
+                        Mapped
+                      </span>
+                    )}
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded border uppercase font-medium ${FIELD_TYPE_COLORS[f.type] || 'bg-gray-100 text-gray-600'}`}>
+                      {f.type}
+                    </span>
+                  </div>
                 </div>
               );
             })}
@@ -531,51 +674,147 @@ export default function FieldMapperPage() {
         <div className="lg:col-span-4 space-y-4">
           {/* Connector Controller Card */}
           <Card className="border-indigo-200 shadow-sm bg-gradient-to-b from-indigo-50/40 to-white">
-            <CardHeader className="pb-3 border-b border-indigo-100">
-              <CardTitle className="text-xs font-bold uppercase tracking-wider text-indigo-950 flex items-center gap-2">
-                ⚡ Connect Field Pair
-              </CardTitle>
+            <CardHeader className="pb-3 border-b border-indigo-100 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-xs font-bold uppercase tracking-wider text-indigo-950 flex items-center gap-2">
+                  ⚡ {mappingMode === 'pair' ? 'Connect Field Pair' : 'Target Creation Default'}
+                </CardTitle>
+                <div className="inline-flex rounded-md border border-indigo-200 bg-white p-0.5 text-[10px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setMappingMode('pair')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      mappingMode === 'pair' ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    Pair Fields
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMappingMode('default')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      mappingMode === 'default' ? 'bg-amber-600 text-white' : 'text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    Target Default
+                  </button>
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="pt-4 space-y-3.5">
-              {/* Proposed Mapping Display */}
-              <div className="p-3 bg-white border border-indigo-200 rounded-lg text-xs space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-purple-800 truncate max-w-[130px]">
-                    {selectedOnesField ? selectedOnesField.name : '← Select ONES Field'}
-                  </span>
-                  <span className="text-gray-400 font-bold px-1">
-                    {mappingDirection === 'both' ? '↔' : mappingDirection === 'ones_to_jira' ? '→' : '←'}
-                  </span>
-                  <span className="text-[11px] font-bold text-sky-800 truncate max-w-[130px] text-right">
-                    {selectedJiraField ? selectedJiraField.name : 'Select Jira Field →'}
-                  </span>
-                </div>
-              </div>
+              {mappingMode === 'pair' ? (
+                <>
+                  {/* Proposed Mapping Display */}
+                  <div className="p-3 bg-white border border-indigo-200 rounded-lg text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-purple-800 truncate max-w-[130px]">
+                        {selectedOnesField ? selectedOnesField.name : `← Select ${leftIsOnes ? 'ONES' : 'Side A'} Field`}
+                      </span>
+                      <span className="text-gray-400 font-bold px-1">
+                        {mappingDirection === 'both' ? '↔' : mappingDirection === 'ones_to_jira' ? '→' : '←'}
+                      </span>
+                      <span className="text-[11px] font-bold text-sky-800 truncate max-w-[130px] text-right">
+                        {selectedJiraField ? selectedJiraField.name : `Select ${rightIsOnes ? 'ONES' : 'Side B'} Field →`}
+                      </span>
+                    </div>
+                  </div>
 
-              {/* Sync Direction Radio Selector */}
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">Sync Direction</label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[
-                    { value: 'both', label: '↔ Both' },
-                    { value: 'ones_to_jira', label: '→ To Jira' },
-                    { value: 'jira_to_ones', label: '← To ONES' },
-                  ].map(d => (
-                    <button
-                      key={d.value}
-                      type="button"
-                      onClick={() => setMappingDirection(d.value as any)}
-                      className={`py-1.5 text-center text-xs rounded border transition-colors ${
-                        mappingDirection === d.value
-                          ? 'border-indigo-600 bg-indigo-50 font-bold text-indigo-900'
-                          : 'border-gray-200 hover:bg-gray-50 text-gray-600'
-                      }`}
-                    >
-                      {d.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                  {/* Sync Direction Radio Selector */}
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">Sync Direction</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { value: 'both', label: '↔ Both' },
+                        { value: 'ones_to_jira', label: `→ To ${rightIsOnes ? 'Side B' : 'Jira'}` },
+                        { value: 'jira_to_ones', label: `← To ${leftIsOnes ? 'ONES' : 'Side A'}` },
+                      ].map(d => (
+                        <button
+                          key={d.value}
+                          type="button"
+                          onClick={() => setMappingDirection(d.value as any)}
+                          className={`py-1.5 text-center text-xs rounded border transition-colors ${
+                            mappingDirection === d.value
+                              ? 'border-indigo-600 bg-indigo-50 font-bold text-indigo-900'
+                              : 'border-gray-200 hover:bg-gray-50 text-gray-600'
+                          }`}
+                        >
+                          {d.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="p-2.5 bg-amber-50/70 border border-amber-200 rounded-lg text-[11px] text-amber-900 space-y-2">
+                    <p>
+                      Set a constant or fallback default for a required target field when creating
+                      tickets with no matching source field.
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDefaultTargetSide('a')}
+                        className={`py-1 rounded border font-semibold transition-colors ${
+                          defaultTargetSide === 'a'
+                            ? 'border-purple-600 bg-purple-600 text-white'
+                            : 'border-gray-200 bg-white text-gray-700'
+                        }`}
+                      >
+                        Side A ({leftIsOnes ? 'ONES' : 'Jira'})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDefaultTargetSide('b')}
+                        className={`py-1 rounded border font-semibold transition-colors ${
+                          defaultTargetSide === 'b'
+                            ? 'border-sky-600 bg-sky-600 text-white'
+                            : 'border-gray-200 bg-white text-gray-700'
+                        }`}
+                      >
+                        Side B ({rightIsOnes ? 'ONES' : 'Jira'})
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 bg-white border border-indigo-200 rounded-lg text-xs">
+                    <span className="text-[10px] uppercase font-bold text-gray-400 block">Target Field</span>
+                    <span className="font-semibold text-gray-800">
+                      {defaultTargetSide === 'a'
+                        ? (selectedOnesField?.name || `← Click a ${leftIsOnes ? 'ONES' : 'Side A'} field on the left`)
+                        : (selectedJiraField?.name || `Click a ${rightIsOnes ? 'ONES' : 'Side B'} field on the right →`)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                      Creation Default Value (ID, Name, or Token)
+                    </label>
+                    <input
+                      type="text"
+                      value={defaultRuleValue}
+                      onChange={e => setDefaultRuleValue(e.target.value)}
+                      placeholder="e.g. [SOURCE_SUMMARY], 1, or Option Name"
+                      className="w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-amber-500 bg-white"
+                    />
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {[
+                        { label: 'Title / Summary', val: '[SOURCE_SUMMARY]' },
+                        { label: 'Now', val: '[CURRENT_TIMESTAMP]' },
+                      ].map(chip => (
+                        <button
+                          key={chip.val}
+                          type="button"
+                          onClick={() => setDefaultRuleValue(chip.val)}
+                          className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100"
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
 
               {/* Logical Type Selector */}
               <div>
@@ -593,13 +832,53 @@ export default function FieldMapperPage() {
                 </select>
               </div>
 
+              {/* Already-Mapped Warning Banner */}
+              {hasSelectionOverlap && (
+                <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-lg text-[11px] text-amber-900 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold">
+                      {exactPairExists
+                        ? 'This exact field pair is already connected.'
+                        : 'One or more selected fields are already mapped.'}
+                    </div>
+                    <div className="text-amber-800">
+                      {[...selectedLeftExisting, ...selectedRightExisting]
+                        .filter((m, idx, arr) => arr.findIndex(x => x.id === m.id) === idx)
+                        .map(m => m.label)
+                        .join(' • ')}
+                    </div>
+                    <div className="text-[10px] text-amber-700">
+                      You can still save if you want a duplicate/secondary rule.
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <Button
                 onClick={handleConnectFields}
-                disabled={!selectedOnesField || !selectedJiraField || createMappingMutation.isPending}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs py-2 flex items-center justify-center gap-1.5 font-semibold"
+                disabled={
+                  createMappingMutation.isPending ||
+                  (mappingMode === 'pair'
+                    ? !selectedOnesField || !selectedJiraField
+                    : !(defaultTargetSide === 'a' ? selectedOnesField : selectedJiraField) || !defaultRuleValue.trim())
+                }
+                className={`w-full text-white text-xs py-2 flex items-center justify-center gap-1.5 font-semibold ${
+                  mappingMode === 'default' || hasSelectionOverlap
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
               >
                 <Plus className="w-3.5 h-3.5" />
-                {createMappingMutation.isPending ? 'Connecting...' : 'Connect Fields'}
+                {createMappingMutation.isPending
+                  ? 'Saving...'
+                  : mappingMode === 'default'
+                  ? (hasSelectionOverlap ? 'Add Another Default Rule' : 'Save Target Default Rule')
+                  : exactPairExists
+                  ? 'Connect Pair Again'
+                  : hasSelectionOverlap
+                  ? 'Add Extra Mapping'
+                  : 'Connect Fields'}
               </Button>
             </CardContent>
           </Card>
@@ -626,23 +905,31 @@ export default function FieldMapperPage() {
                   >
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-purple-900 truncate max-w-[120px]">
-                        {fm.ones_field || fm.field_id}
+                        {fm.ones_field || fm.ones_field_uuid || '(Default Rule)'}
                       </span>
                       <span className="text-[10px] text-gray-400 font-bold px-1">
                         {fm.direction === 'both' ? '↔' : fm.direction === 'ones_to_jira' ? '→' : '←'}
                       </span>
                       <span className="font-semibold text-sky-900 truncate max-w-[120px] text-right">
-                        {fm.jira_field || fm.field_id}
+                        {fm.jira_field || fm.jira_field_id || '(Default Rule)'}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between pt-1 border-t border-gray-100">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className={`text-[10px] px-1.5 py-0.5 rounded border uppercase font-medium ${FIELD_TYPE_COLORS[fm.field_type] || 'bg-gray-100 text-gray-600'}`}>
                           {fm.field_type}
                         </span>
+                        {fm.options?.fallback_value && (
+                          <span
+                            className="text-[10px] px-1.5 py-0.5 bg-amber-50 text-amber-800 rounded border border-amber-200 font-mono truncate max-w-[110px]"
+                            title={`Default/Fallback: ${fm.options.fallback_value}`}
+                          >
+                            default: {fm.options.fallback_value}
+                          </span>
+                        )}
                         {fm.options?.transform && fm.options.transform !== 'direct' && (
-                          <span className="text-[10px] px-1 py-0.5 bg-amber-50 text-amber-700 rounded border border-amber-200 font-mono">
+                          <span className="text-[10px] px-1 py-0.5 bg-indigo-50 text-indigo-700 rounded border border-indigo-200 font-mono">
                             {fm.options.transform}
                           </span>
                         )}
@@ -695,7 +982,7 @@ export default function FieldMapperPage() {
             <div>
               <div className="flex items-center gap-1.5">
                 <h2 className="text-xs font-bold text-sky-950 uppercase tracking-wide">
-                  🔵 Jira Fields ({filteredJira.length})
+                  {rightIsOnes ? '🟣 ONES Fields (Side B)' : '🔵 Jira Fields'} ({filteredJira.length})
                 </h2>
                 {project?.jira_connection_name && (
                   <span className="text-[10px] font-semibold text-sky-700 bg-sky-200/60 px-1.5 py-0.2 rounded">
@@ -735,10 +1022,12 @@ export default function FieldMapperPage() {
               return (
                 <div
                   key={f.id}
-                  onClick={() => setSelectedJiraField(f)}
+                  onClick={() => handleSelectRightField(f)}
                   className={`p-2.5 rounded-lg border text-xs cursor-pointer transition-all flex items-center justify-between ${
                     isSelected
                       ? 'border-sky-600 bg-sky-50/80 shadow-xs ring-1 ring-sky-600 font-semibold text-sky-950'
+                      : isMapped
+                      ? 'border-emerald-200 bg-emerald-50/30 hover:border-emerald-300 text-gray-800'
                       : 'border-gray-100 hover:border-sky-200 hover:bg-sky-50/30 text-gray-800'
                   }`}
                 >
@@ -747,6 +1036,19 @@ export default function FieldMapperPage() {
                     <span className="truncate">{f.name}</span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {isMapped && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold uppercase">
+                        Mapped
+                      </span>
+                    )}
+                    {isDbPickerField(f) && (
+                      <span
+                        className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold uppercase"
+                        title="ScriptRunner DB Picker stores numeric row IDs (e.g. 287)"
+                      >
+                        DB Row ID
+                      </span>
+                    )}
                     {f.custom && <span className="text-[10px] text-sky-500 font-medium">custom</span>}
                     <span className={`text-[10px] px-1.5 py-0.5 rounded border uppercase font-medium ${FIELD_TYPE_COLORS[f.type] || 'bg-gray-100 text-gray-600'}`}>
                       {f.type}
@@ -970,8 +1272,12 @@ export default function FieldMapperPage() {
       {optionPanelField && project && (
         <ValueMapPanel
           fieldMapping={optionPanelField}
+          sourcePlatform={leftPlatform}
+          targetPlatform={rightPlatform}
           onesProjectUuid={project.ones_project_uuid}
           jiraProjectKey={project.jira_project_key}
+          onesIssueType={project.ones_issue_type}
+          jiraIssueType={project.jira_issue_type}
           onesConnectionId={project.ones_connection_id}
           jiraConnectionId={project.jira_connection_id}
           onClose={() => setOptionPanelField(null)}

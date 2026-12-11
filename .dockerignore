@@ -2,6 +2,15 @@ node_modules
 frontend/node_modules
 frontend/dist
 backend/__pycache__
+**/__pycache__
 **/*.pyc
 **/.git
-
+.env
+config/.env
+config/*.json
+*.sa.json
+*.doc
+*.docx
+*.html
+docs
+contexts

@@ -16,6 +16,7 @@ from app.connectors.jira.client import JiraClient
 from app.connectors.ones.client import ONESClient
 from app.db.database import get_db
 from app.utils.logger import get_logger
+from app.utils.secrets import get_secret_manager_status
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 logger = get_logger(__name__)
@@ -25,6 +26,7 @@ logger = get_logger(__name__)
 async def get_config() -> dict:
     """Return non-sensitive config values. Credentials are masked."""
     settings = get_settings()
+    sm = get_secret_manager_status()
     return {
         "data": {
             "ones_base_url": settings.ONES_BASE_URL,
@@ -35,6 +37,11 @@ async def get_config() -> dict:
             "jira_email": settings.JIRA_EMAIL,
             "jira_api_token_set": bool(settings.JIRA_API_TOKEN and settings.JIRA_API_TOKEN != "changeme"),
             "environment": settings.ENVIRONMENT,
+            "secret_manager_enabled": sm.enabled,
+            "secret_manager_source": sm.source,
+            "secret_manager_project_id": sm.project_id,
+            "secrets_loaded_from_gcp": sm.loaded_keys,
+            "secret_manager_message": sm.message,
             "polling_interval_minutes": 5,
             "conflict_resolution": "last_write_wins",
         }

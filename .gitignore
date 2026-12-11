@@ -26,3 +26,6 @@ Thumbs.db
 
 .env
 config/.env
+config/*.json
+*.sa.json
+application_default_credentials.json

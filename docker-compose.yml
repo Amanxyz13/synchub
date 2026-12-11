@@ -53,8 +53,16 @@ services:
       - ./backend/app:/app/app
       - ./config:/app/config
     environment:
-      DATABASE_URL: postgresql+asyncpg://synchub:synchub_dev_password@postgres:5432/synchub
-      ENVIRONMENT: development
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://synchub:synchub_dev_password@postgres:5432/synchub}
+      # 'development' and 'production' pull secrets from Google Secret Manager;
+      # set ENVIRONMENT=local (or staging/test) to read secrets only from config/.env.
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      GCP_PROJECT_ID: ${GCP_PROJECT_ID:-}
+      SECRET_MANAGER_PREFIX: ${SECRET_MANAGER_PREFIX:-synchub-}
+      SECRET_MANAGER_STRICT: ${SECRET_MANAGER_STRICT:-false}
+      # Optional: if using a GCP service account JSON key locally instead of gcloud ADC,
+      # save it as ./config/gcp-sa.json and uncomment (or set in config/.env):
+      # GOOGLE_APPLICATION_CREDENTIALS: /app/config/gcp-sa.json
       LOG_LEVEL: INFO
       SQL_ECHO: "false"
       CORS_ORIGINS: http://localhost:5173

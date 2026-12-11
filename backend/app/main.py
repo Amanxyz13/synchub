@@ -27,14 +27,17 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.db.database import check_db_connection, init_db
@@ -125,8 +128,8 @@ async def _lifespan(app: FastAPI):  # type: ignore[type-arg]
     try:
         from app.config_loader import MappingConfig  # noqa: PLC0415
 
-        # Try GCS first; fall back to local file
-        if settings.ENVIRONMENT != "development":
+        # Try GCS first only in production when GCS_BUCKET_NAME is configured; else local YAML
+        if settings.ENVIRONMENT == "production" and settings.GCS_BUCKET_NAME:
             await MappingConfig.load_from_gcs(
                 bucket=settings.GCS_BUCKET_NAME,
                 path=settings.MAPPING_YAML_PATH,
@@ -299,12 +302,49 @@ def create_app() -> FastAPI:
     # ------------------------------------------------------------------
     _include_routers(app)
 
+    # ------------------------------------------------------------------
+    # Serve built React SPA when bundled (e.g. Cloud Run single-service image)
+    # ------------------------------------------------------------------
+    _mount_frontend(app)
+
     logger.info(
         "app_created",
         environment=settings.ENVIRONMENT,
         cors_origins=settings.cors_origins_list,
     )
     return app
+
+
+def _mount_frontend(app: FastAPI) -> None:
+    """Mount built Vite assets and SPA catch-all route if static/index.html exists."""
+    static_dir = Path(os.getenv("STATIC_DIR", "/app/static")).resolve()
+    index_file = static_dir / "index.html"
+    if not index_file.is_file():
+        return
+
+    assets_dir = static_dir / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    reserved_prefixes = ("api/", "webhooks/", "webhook/")
+    reserved_exact = {"api", "webhooks", "webhook", "health", "ready", "docs", "redoc", "openapi.json"}
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str) -> FileResponse:
+        if full_path in reserved_exact or full_path.startswith(reserved_prefixes):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        if full_path:
+            candidate = (static_dir / full_path).resolve()
+            if candidate.is_relative_to(static_dir) and candidate.is_file():
+                return FileResponse(candidate)
+
+        return FileResponse(
+            index_file,
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
+
+    logger.info("frontend_static_mounted", static_dir=str(static_dir))
 
 
 # ---------------------------------------------------------------------------

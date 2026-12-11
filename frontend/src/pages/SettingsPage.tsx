@@ -36,11 +36,13 @@ export default function SettingsPage() {
   );
   const [copiedOnes, setCopiedOnes] = useState(false);
   const [copiedJira, setCopiedJira] = useState(false);
+  const defaultOrigin =
+    window.location.port === '5173'
+      ? `${window.location.protocol}//${window.location.hostname}:8000`
+      : window.location.origin;
+
   const [serverHost, setServerHost] = useState<string>(() => {
-    return (
-      localStorage.getItem('synchub_server_host') ||
-      `${window.location.protocol}//${window.location.hostname}:8000`
-    );
+    return localStorage.getItem('synchub_server_host') || defaultOrigin;
   });
 
   const handleHostChange = (newVal: string) => {
@@ -48,9 +50,7 @@ export default function SettingsPage() {
     localStorage.setItem('synchub_server_host', newVal);
   };
 
-  const cleanServerHost = (
-    serverHost || `${window.location.protocol}//${window.location.hostname}:8000`
-  )
+  const cleanServerHost = (serverHost || defaultOrigin)
     .trim()
     .replace(/\/+$/, '');
   const onesWebhookUrl = `${cleanServerHost}/api/webhooks/ones`;

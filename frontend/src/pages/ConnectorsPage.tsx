@@ -144,10 +144,12 @@ export default function ConnectorsPage() {
   >({});
   const [copiedWebhookId, setCopiedWebhookId] = useState<number | null>(null);
 
-  const serverHost = (
-    localStorage.getItem('synchub_server_host') ||
-    `${window.location.protocol}//${window.location.hostname}:8000`
-  )
+  const defaultOrigin =
+    window.location.port === '5173'
+      ? `${window.location.protocol}//${window.location.hostname}:8000`
+      : window.location.origin;
+
+  const serverHost = (localStorage.getItem('synchub_server_host') || defaultOrigin)
     .trim()
     .replace(/\/+$/, '');
 
